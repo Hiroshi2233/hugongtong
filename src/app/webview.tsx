@@ -429,6 +429,90 @@ const XGXT_MAP_GEO_JS = String.raw`(function(){
   }, 250);
 })();true;`
 
+// libsp (mfindhbeu.libsp.com) pages require sessionStorage.userInfo before mounting
+// deep routes such as /personalCenter and /purderRec, otherwise they redirect to /login.
+// Cookie login (jwt/jwtHeader) is already shared by the library login WebView, so restore
+// userInfo from /oga/userinfo before the SPA's route guard runs.
+const LIBSP_BOOTSTRAP_JS = String.raw`(function(){
+  try {
+    var host = (location.hostname || '').toLowerCase();
+    if (!/(^|\.)libsp\.com$/.test(host)) return;
+    if (window.__hgtLibspBootStarted) return;
+    window.__hgtLibspBootStarted = 1;
+    function readCookie(name) {
+      var c = document.cookie || '';
+      var m = c.match(new RegExp('(?:^|;\\s*)' + name + '=([^;]*)'));
+      if (!m || !m[1]) return '';
+      try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+    }
+    var jwt = readCookie('jwt');
+    var jwtHeader = readCookie('jwtHeader');
+    if (!jwt || !jwtHeader) return;
+    var hash0 = location.hash || '';
+    var target = '';
+    if (hash0 && hash0.indexOf('#/login') !== 0) target = hash0;
+    if (!target && hash0.indexOf('#/login') === 0) {
+      try {
+        var next = localStorage.getItem('loginNextPath') || '';
+        if (next) target = next.charAt(0) === '#' ? next : '#' + next;
+      } catch (e) {}
+    }
+    if (!target) target = '#/';
+    var existing = null;
+    try { existing = sessionStorage.getItem('userInfo'); } catch (e) {}
+    var hasUser = !!(existing && existing !== 'null' && existing !== 'undefined' && existing.length > 2);
+    try {
+      if (!sessionStorage.getItem('jwt')) sessionStorage.setItem('jwt', jwt);
+      if (!sessionStorage.getItem('jwtHeader')) sessionStorage.setItem('jwtHeader', jwtHeader);
+    } catch (e) {}
+    if (hasUser) return;
+    var settled = false;
+    try {
+      var style = document.createElement('style');
+      style.id = 'hgt-libsp-boot-style';
+      style.textContent = 'html.hgt-libsp-boot{background:#f4f7fb}html.hgt-libsp-boot #app{visibility:hidden!important}';
+      (document.head || document.documentElement).appendChild(style);
+      document.documentElement.classList.add('hgt-libsp-boot');
+    } catch (e) {}
+    function unhide() {
+      try { document.documentElement.classList.remove('hgt-libsp-boot'); } catch (e) {}
+    }
+    function navTarget() {
+      try {
+        if (target && location.hash !== target) location.hash = target;
+      } catch (e) {}
+    }
+    function finish(ok) {
+      if (settled) return;
+      settled = true;
+      unhide();
+      if (ok) {
+        navTarget();
+        setTimeout(navTarget, 80);
+        setTimeout(navTarget, 350);
+      }
+    }
+    setTimeout(function(){ finish(false); }, 5000);
+    var headers = {};
+    headers[jwtHeader] = jwt;
+    fetch('/oga/userinfo', { method: 'GET', headers: headers, credentials: 'include', cache: 'no-store' })
+      .then(function(res){ return res.json(); })
+      .then(function(data){
+        if (data && data.success && data.data) {
+          try {
+            sessionStorage.setItem('userInfo', JSON.stringify(data.data));
+            sessionStorage.setItem('jwt', jwt);
+            sessionStorage.setItem('jwtHeader', jwtHeader);
+          } catch (e) {}
+          finish(true);
+        } else {
+          finish(false);
+        }
+      })
+      .catch(function(){ finish(false); });
+  } catch (e) {}
+})(); true;`
+
 const XGXT_DONE_GUARD_JS = String.raw`(function(){
   try {
     if (!/(^|\.)xgxt\.hbeu\.edu\.cn$/i.test(window.location.hostname || '')) return;
@@ -594,7 +678,7 @@ export default function WebViewScreen() {
   const pageJs = useMemo(() => {
     const paymentJs = `${wantsLocation ? `${GEO_WARMUP_JS}\n${XGXT_MAP_GEO_JS}\n` : ''}${autoPay ? `${AUTO_PAY_JS}\n` : ''}${payMode ? `${payCookieScript}\n${PAY_ERROR_HOOK_JS}\n` : ''}`
     if (paySession && !autoPay) return paymentJs
-    return `${paymentJs}${XGXT_DONE_GUARD_JS}\n${HBEU_TOKEN_HOOK_JS}\n${EHALL_SYNC_JS}`
+    return `${LIBSP_BOOTSTRAP_JS}\n${paymentJs}${XGXT_DONE_GUARD_JS}\n${HBEU_TOKEN_HOOK_JS}\n${EHALL_SYNC_JS}`
   }, [autoPay, paySession, payMode, payCookieScript, wantsLocation])
 
   const clearLoadTimer = useCallback(() => {

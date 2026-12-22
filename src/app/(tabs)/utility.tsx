@@ -250,7 +250,12 @@ export default function UtilityScreen() {
         >
           <View style={styles.heroTop}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.heroTitle}>水电中心</Text>
+              <View style={styles.heroTitleRow}>
+                <Text style={styles.heroTitle}>水电中心</Text>
+                <View style={styles.heroScopePill}>
+                  <Text style={styles.heroScopeText}>暂只适配知行公寓</Text>
+                </View>
+              </View>
               <Text style={styles.heroSub}>{roomLabel}</Text>
             </View>
             <Pressable
@@ -1964,7 +1969,19 @@ function createStyles(colors: ThemeColors) {
       borderBottomRightRadius: 28,
     },
     heroTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    heroTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7, flexWrap: 'wrap' },
     heroTitle: { color: '#fff', fontSize: 23, fontWeight: '800', letterSpacing: 0.3 },
+    heroScopePill: {
+      paddingHorizontal: 8,
+      height: 22,
+      borderRadius: 999,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: 'rgba(255,255,255,0.18)',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: 'rgba(255,255,255,0.34)',
+    },
+    heroScopeText: { color: '#fff', fontSize: 9.5, fontWeight: '700' },
     heroSub: { marginTop: 4, color: 'rgba(255,255,255,0.82)', fontSize: 10.5 },
     heroButton: {
       width: 36,
