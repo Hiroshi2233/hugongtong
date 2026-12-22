@@ -19,6 +19,7 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview'
 import { useCharge } from '../state/ChargeProvider'
 import { useUtility } from '../state/UtilityProvider'
 import { sessionFromAccessToken } from '../services/hbeu'
+import { clearWebViewCacheIfDue } from '../services/webviewCache'
 import {
   appAlert,
   parseWebDialog,
@@ -1064,6 +1065,7 @@ export default function WebViewScreen() {
             onLoadEnd={() => {
               finishLoading()
               webRef.current?.injectJavaScript(pageJs)
+              void clearWebViewCacheIfDue(webRef)
             }}
             onNavigationStateChange={(nav) => {
               setCanGoBack(Boolean(nav.canGoBack))

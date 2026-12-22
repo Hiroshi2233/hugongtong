@@ -22,6 +22,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sun,
+  Trash2,
   UserRound,
   Zap,
 } from 'lucide-react-native'
@@ -42,6 +43,8 @@ import { useUtility } from '../../state/UtilityProvider'
 import { currentAppVersion, type UpdateManifest } from '../../services/update'
 import { hostOfUrl, jwxtDisplayName } from '../../services/jwxt'
 import { readLibraryLogin, saveLibraryLogin } from '../../services/library'
+import { clearAppCache, getAppCacheSize } from '../../services/cache'
+import { requestWebViewCacheClear } from '../../services/webviewCache'
 import { isoDate, parseISODate, weekNumberFor } from '../../utils/date'
 import { isActive } from '../../utils/course'
 import { totalPeriods } from '../../utils/schedule'
@@ -59,6 +62,7 @@ function formatTime(timestamp: number | null): string {
 
 function formatSize(bytes: number): string {
   if (!bytes) return ''
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
@@ -106,6 +110,8 @@ export default function ProfileScreen() {
   const [showPicker, setShowPicker] = useState(false)
   const [infoOpen, setInfoOpen] = useState(false)
   const [libraryLogged, setLibraryLogged] = useState(false)
+  const [cacheSize, setCacheSize] = useState<number | null>(null)
+  const [clearingCache, setClearingCache] = useState(false)
   const version = currentAppVersion()
 
   useFocusEffect(
@@ -114,8 +120,12 @@ export default function ProfileScreen() {
       void readLibraryLogin().then((logged) => {
         if (active) setLibraryLogged(logged)
       })
+      const cacheTimer = setTimeout(() => {
+        if (active) setCacheSize(getAppCacheSize())
+      }, 60)
       return () => {
         active = false
+        clearTimeout(cacheTimer)
       }
     }, []),
   )
@@ -254,6 +264,27 @@ export default function ProfileScreen() {
   const install = () => {
     if (!latest) return
     void update.downloadAndInstall(latest).catch(() => undefined)
+  }
+
+  const clearCache = () => {
+    if (clearingCache) return
+    setClearingCache(true)
+    try {
+      const freed = clearAppCache()
+      void requestWebViewCacheClear()
+      const remaining = getAppCacheSize()
+      setCacheSize(remaining)
+      appAlert(
+        '缓存已清理',
+        freed > 0
+          ? `已释放 ${formatSize(freed)} 空间${remaining > 0 ? `，当前缓存 ${formatSize(remaining)}` : ''}。网页缓存会在下次打开网页时同步清理。`
+          : '当前没有可清理的缓存文件。网页缓存会在下次打开网页时自动清理。',
+      )
+    } catch {
+      appAlert('清理失败', '请稍后重试。')
+    } finally {
+      setClearingCache(false)
+    }
   }
 
   const accountCount =
@@ -737,6 +768,31 @@ export default function ProfileScreen() {
                 )}
               </View>
             ) : null}
+
+            <Pressable
+              onPress={clearCache}
+              disabled={clearingCache}
+              style={({ pressed }) => [
+                styles.row,
+                { borderBottomColor: colors.line },
+                (pressed || clearingCache) && { opacity: 0.6 },
+              ]}
+            >
+              <View style={[styles.rowIcon, { backgroundColor: colors.skySoft }]}>
+                <Trash2 size={15} color={colors.sky} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.rowLabel}>清理缓存</Text>
+                <Text style={styles.rowSub} numberOfLines={1}>
+                  {cacheSize == null
+                    ? '每半个月自动清理安装包、网页与临时缓存'
+                    : cacheSize > 0
+                      ? `当前缓存 ${formatSize(cacheSize)} · 每半个月自动清理`
+                      : '暂无缓存 · 每半个月自动清理'}
+                </Text>
+              </View>
+              <ChevronRight size={15} color={colors.subtle} />
+            </Pressable>
 
             <Pressable
               onPress={confirmLogout}

@@ -24,6 +24,7 @@ import {
   type WebDialogRequest,
 } from '../components/AppDialog'
 import { EHALL_HOME_URL, ONECARD_SSO_URL } from '../services/hbeu'
+import { clearWebViewCacheIfDue } from '../services/webviewCache'
 import type { ThemeColors } from '../theme'
 
 const EHALL_READY_JS = String.raw`(function(){
@@ -273,6 +274,7 @@ export default function HbeuLoginScreen() {
           onLoadEnd={() => {
             setLoading(false)
             webRef.current?.injectJavaScript(EHALL_READY_JS)
+            void clearWebViewCacheIfDue(webRef)
           }}
           onError={({ nativeEvent }) => {
             setLoading(false)

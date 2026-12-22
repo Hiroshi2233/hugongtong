@@ -71,7 +71,9 @@ import {
   type DeepSeekPendingFile,
   type DeepSeekResource,
   type DeepSeekSession,
+  type DeepSeekUploadedFile,
 } from '../services/deepseek'
+import { deleteCacheFile } from '../services/cache'
 import { useUtility } from '../state/UtilityProvider'
 import { useTheme } from '../state/ThemeProvider'
 import type { ThemeColors } from '../theme'
@@ -316,12 +318,21 @@ export default function DeepSeekScreen() {
   const switchSeqRef = useRef(0)
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
   const mountedRef = useRef(true)
+  const pickedCacheUrisRef = useRef<Set<string>>(new Set())
   const webRef = useRef<WebView<Record<string, unknown>>>(null)
+
+  const discardPickedFile = useCallback((uri?: string) => {
+    if (!uri || !pickedCacheUrisRef.current.delete(uri)) return
+    deleteCacheFile(uri)
+  }, [])
 
   useEffect(() => {
     mountedRef.current = true
+    const pickedCacheUris = pickedCacheUrisRef.current
     return () => {
       mountedRef.current = false
+      for (const uri of pickedCacheUris) deleteCacheFile(uri)
+      pickedCacheUris.clear()
       abortRef.current?.abort()
       if (bridgeTimerRef.current) clearTimeout(bridgeTimerRef.current)
       const taskId = taskIdRef.current
@@ -921,6 +932,9 @@ export default function DeepSeekScreen() {
         if (result.canceled) return
         const assets = result.assets || []
         if (!assets.length) return
+        for (const asset of assets) {
+          if (asset.uri) pickedCacheUrisRef.current.add(asset.uri)
+        }
         setUploading(true)
         const uploadedList: DeepSeekPendingFile[] = []
         for (const asset of assets.slice(0, remaining)) {
@@ -932,16 +946,23 @@ export default function DeepSeekScreen() {
           const sizeMB = isImage ? config.imageSizeLimitMB : config.fileSizeLimitMB
           if (asset.size && asset.size > sizeMB * 1024 * 1024) {
             appAlert('文件过大', `${name} 超过 ${sizeMB} MB 限制。`)
+            discardPickedFile(asset.uri)
             continue
           }
-          const uploaded = await runAuthed((token) =>
-            uploadDeepSeekFile(token, {
-              uri: asset.uri,
-              name,
-              mimeType: asset.mimeType,
-              size: asset.size,
-            }),
-          )
+          let uploaded: DeepSeekUploadedFile
+          try {
+            uploaded = await runAuthed((token) =>
+              uploadDeepSeekFile(token, {
+                uri: asset.uri,
+                name,
+                mimeType: asset.mimeType,
+                size: asset.size,
+              }),
+            )
+          } catch (err) {
+            discardPickedFile(asset.uri)
+            throw err
+          }
           uploadedList.push({ ...uploaded, localUri: asset.uri })
         }
         if (!uploadedList.length || !mountedRef.current) return
@@ -960,19 +981,29 @@ export default function DeepSeekScreen() {
         if (mountedRef.current) setUploading(false)
       }
     },
-    [files.length, handleActionError, runAuthed, variableFiles],
+    [discardPickedFile, files.length, handleActionError, runAuthed, variableFiles],
   )
 
-  const removeChatFile = useCallback((id: string) => {
-    setFiles((prev) => prev.filter((file) => file.id !== id))
-  }, [])
+  const removeChatFile = useCallback(
+    (id: string) => {
+      const target = files.find((file) => file.id === id)
+      if (target) discardPickedFile(target.localUri)
+      setFiles((prev) => prev.filter((file) => file.id !== id))
+    },
+    [discardPickedFile, files],
+  )
 
-  const removeVariableFile = useCallback((variable: string, id: string) => {
-    setVariableFiles((prev) => ({
-      ...prev,
-      [variable]: (prev[variable] || []).filter((file) => file.id !== id),
-    }))
-  }, [])
+  const removeVariableFile = useCallback(
+    (variable: string, id: string) => {
+      const target = variableFiles[variable]?.find((file) => file.id === id)
+      if (target) discardPickedFile(target.localUri)
+      setVariableFiles((prev) => ({
+        ...prev,
+        [variable]: (prev[variable] || []).filter((file) => file.id !== id),
+      }))
+    },
+    [discardPickedFile, variableFiles],
+  )
 
   const copyAnswer = useCallback((text: string) => {
     void Clipboard.setStringAsync(text)

@@ -21,7 +21,7 @@ import type {
   WeatherDay,
 } from '../types'
 import { SCHOOL_LOCATION } from '../services/location'
-import { cleanupAppCache } from '../services/cache'
+import { cleanupStaleUpdateApks, maybeAutoCleanupAppCache } from '../services/cache'
 import {
   DEFAULT_JWXT_URL,
   parseTimetable,
@@ -47,6 +47,7 @@ import { fetchQWeather } from '../services/qweather'
 import { hasQWeatherKey, QWEATHER_API_KEY } from '../config/weather'
 import {
   checkForUpdate,
+  currentAppVersion,
   downloadUpdate,
   installUpdate,
   type UpdateCheckResult,
@@ -180,18 +181,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [ehallSyncError, setEhallSyncError] = useState<string | null>(null)
   const [ehallSyncTick, setEhallSyncTick] = useState(0)
 
-  const cacheCleanupAt = useRef(0)
   const updateActive = useRef(false)
 
-  const cleanCache = useCallback(() => {
-    if (Date.now() - cacheCleanupAt.current < 24 * 60 * 60 * 1000) return
-    cacheCleanupAt.current = Date.now()
-    void cleanupAppCache().catch(() => undefined)
-  }, [])
-
   useEffect(() => {
-    cleanCache()
-  }, [cleanCache])
+    try {
+      cleanupStaleUpdateApks(currentAppVersion().code)
+    } catch {
+      /* 清理失败不影响应用启动 */
+    }
+    void maybeAutoCleanupAppCache({ aggressive: true })
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -488,11 +487,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return
       refreshWeather()
-      cleanCache()
+      void maybeAutoCleanupAppCache()
       void checkUpdate()
     })
     return () => subscription.remove()
-  }, [hydrated, refreshWeather, cleanCache, checkUpdate])
+  }, [hydrated, refreshWeather, checkUpdate])
 
   const value = useMemo<AppContextValue>(
     () => ({

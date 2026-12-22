@@ -5,6 +5,7 @@ import { sha256 } from 'js-sha256'
 import { toByteArray } from 'base64-js'
 import { Platform } from 'react-native'
 import { UPDATE_BASE_URL } from '../config'
+import { clearCachedUpdateApks } from './cache'
 
 export interface UpdateManifest {
   versionCode: number
@@ -92,23 +93,33 @@ export async function downloadUpdate(
   }
   const directory = `${FileSystem.cacheDirectory}updates/`
   await FileSystem.makeDirectoryAsync(directory, { intermediates: true })
+  clearCachedUpdateApks()
   const target = `${directory}hugongtong-${manifest.versionCode}.apk`
   const existing = await FileSystem.getInfoAsync(target)
   if (existing.exists) await FileSystem.deleteAsync(existing.uri, { idempotent: true })
 
-  const download = FileSystem.createDownloadResumable(
-    resolveUrl(manifest.apkUrl),
-    target,
-    {},
-    (progress) => {
-      const total = progress.totalBytesExpectedToWrite
-      if (total > 0) {
-        onProgress?.(Math.min(99, Math.round((progress.totalBytesWritten / total) * 100)))
-      }
-    },
-  )
-  const result = await download.downloadAsync()
-  if (!result) throw new Error('更新下载失败')
+  let result: FileSystem.FileSystemDownloadResult | undefined
+  try {
+    const download = FileSystem.createDownloadResumable(
+      resolveUrl(manifest.apkUrl),
+      target,
+      {},
+      (progress) => {
+        const total = progress.totalBytesExpectedToWrite
+        if (total > 0) {
+          onProgress?.(Math.min(99, Math.round((progress.totalBytesWritten / total) * 100)))
+        }
+      },
+    )
+    result = await download.downloadAsync()
+  } catch (err) {
+    await FileSystem.deleteAsync(target, { idempotent: true }).catch(() => undefined)
+    throw err
+  }
+  if (!result) {
+    await FileSystem.deleteAsync(target, { idempotent: true }).catch(() => undefined)
+    throw new Error('更新下载失败')
+  }
 
   onProgress?.(100)
   if (manifest.sha256) {
