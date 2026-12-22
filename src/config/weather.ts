@@ -7,11 +7,9 @@
  *
  * 未配置时 App 自动回退到 Open-Meteo，无需任何密钥即可运行。
  */
-const env = process.env as Record<string, string | undefined>
+export const QWEATHER_API_KEY = (process.env.EXPO_PUBLIC_QWEATHER_API_KEY ?? '').trim()
 
-export const QWEATHER_API_KEY = (env.EXPO_PUBLIC_QWEATHER_API_KEY ?? '').trim()
-
-export const QWEATHER_API_HOST = (env.EXPO_PUBLIC_QWEATHER_API_HOST ?? '').trim()
+export const QWEATHER_API_HOST = (process.env.EXPO_PUBLIC_QWEATHER_API_HOST ?? '').trim()
 
 export const hasQWeatherKey =
   QWEATHER_API_KEY.length > 0 && QWEATHER_API_HOST.length > 0

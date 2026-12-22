@@ -3,13 +3,13 @@
     "name": "湖工通",
     "slug": "hugongtong",
     "scheme": "hugongtong",
-    "version": "1.0.17",
+    "version": "1.0.18",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "com.hugongtong.campus",
-      "versionCode": 18,
+      "versionCode": 19,
       "permissions": [
         "android.permission.INTERNET",
         "android.permission.CAMERA",
