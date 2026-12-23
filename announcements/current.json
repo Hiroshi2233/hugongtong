@@ -1,29 +1,22 @@
 {
   "schema": 1,
-  "id": "ann-my0aquce-ijw5",
-  "enabled": false,
-  "title": "公告",
-  "content": "[color=#e11d48][color=#ea580c][color=#ea580c][color=#ea580c][color=#ea580c][color=#ea580c]彩色文字[/color][/color][/color][/color][/color][/color][color=#e11d48][size=16]12[/size][/color]\nghg\n876",
-  "publishedAt": 1798040258078,
-  "allowNever": false,
-  "neverLabel": "别烦我了😡",
-  "closeLabel": "OK",
+  "id": "ann-my0c0jgi-8sgy",
+  "enabled": true,
+  "title": "想说的以及当前的问题",
+  "content": "-做这个app的初衷原本只是为了方便自己的校园生活，但想到好东西自己用太可惜，所以现在全部开源，应用[size=23][color=#16a34a][b]完全免费且永久免费[/b][/color][/size]，也不会有什么广告，我会在百忙中抽出时间[color=#2563eb][size=22][b]无偿[/b][/size][/color]更新维护，你们的支持才是不断优化的动力，麻烦给视频[color=#e11d48][size=22][b]点个赞[/b][/size][/color]让更多人看到，如果有什么问题，也可以进群反馈。\n\n-当前水电只适配了知行公寓，如果要适配其他宿舍区就需要那个宿舍区的同学[color=#ea580c]提供一定的帮助[/color]，我需要了解你们用水是用的什么app或者小程序，必要时我需要你们帮我测试功能是否可用，如果您愿意提供帮助，请[color=#2563eb]联系我[/color]。",
+  "publishedAt": 1798042390146,
+  "allowNever": true,
+  "neverLabel": "我已经点赞了！",
+  "closeLabel": "下次一定",
   "showCloseIcon": false,
-  "showConfirmButton": false,
+  "showConfirmButton": true,
   "actions": [
     {
-      "id": "act-my02l4u6-gcl1",
+      "id": "act-my0bnd5e-2b1e",
       "enabled": true,
-      "label": "123",
+      "label": "点我给我点个赞！",
       "type": "external",
-      "value": "https://github.com/Hiroshi2233/hugongtong"
-    },
-    {
-      "id": "act-my02rlt5-3qai",
-      "enabled": true,
-      "label": "345",
-      "type": "route",
-      "value": "/(tabs)/services"
+      "value": "https://v.douyin.com/ZI9KnjjxCcY/"
     }
   ]
 }
