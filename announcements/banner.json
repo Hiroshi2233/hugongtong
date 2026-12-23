@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "id": "bnr-my09ynen-38jj",
-  "enabled": true,
+  "id": "bnr-my0ar15s-eihy",
+  "enabled": false,
   "text": "这样把，就默认github加速通道下载，用户可切换到qoder（显示为国内云）和github",
   "bgColor": "#dc2626",
   "textColor": "#fde68a",
   "dismissible": false,
-  "publishedAt": 1798038942719
+  "publishedAt": 1798040266912
 }
