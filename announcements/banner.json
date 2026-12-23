@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "id": "bnr-my0dh7ch-8qwc",
-  "enabled": false,
-  "text": "横幅",
-  "bgColor": "#2563eb",
+  "id": "bnr-my0dq2zu-coxx",
+  "enabled": true,
+  "text": "到期末了，祝你期末不挂科，绩点原地起飞🐦",
+  "bgColor": "#0d9488",
   "textColor": "#bbf7d0",
   "dismissible": false,
-  "publishedAt": 1798044847217
+  "publishedAt": 1798045261482
 }
