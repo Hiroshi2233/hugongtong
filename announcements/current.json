@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "id": "ann-my02sgw8-teao",
+  "enabled": true,
+  "title": "公告",
+  "content": "12\nghg\n876",
+  "publishedAt": 1798026897032,
+  "allowNever": true,
+  "neverLabel": "别烦我了😡",
+  "closeLabel": "OK",
+  "actions": [
+    {
+      "id": "act-my02l4u6-gcl1",
+      "enabled": true,
+      "label": "123",
+      "type": "external",
+      "value": "https://github.com/Hiroshi2233/hugongtong"
+    },
+    {
+      "id": "act-my02rlt5-3qai",
+      "enabled": true,
+      "label": "345",
+      "type": "route",
+      "value": "/(tabs)/services"
+    }
+  ]
+}
