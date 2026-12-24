@@ -75,6 +75,10 @@ plugins/         # Expo 配置插件（CMake 短路径）
 scripts/         # 图标、签名、WebView 弹窗补丁脚本
 ```
 
+## 贡献者
+
+- **bro_zhu**：在项目测试过程中提供帮助。
+
 ## 贡献
 
 欢迎提交 Issue 与 Pull Request。提交前请确保：
