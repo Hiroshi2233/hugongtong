@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "id": "bnr-my0dq2zu-coxx",
+  "id": "bnr-my12izi9-7ply",
   "enabled": true,
-  "text": "到期末了，祝你期末不挂科，绩点原地起飞🐦",
+  "text": "到期末了，该好好复习一下了吧，祝你期末不挂科，绩点原地起飞！🐦",
   "bgColor": "#0d9488",
-  "textColor": "#bbf7d0",
-  "dismissible": false,
-  "publishedAt": 1798045261482
+  "textColor": "#fde68a",
+  "dismissible": true,
+  "publishedAt": 1798086920769
 }
