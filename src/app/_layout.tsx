@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import * as SystemUI from 'expo-system-ui'
-import { View } from 'react-native'
+import { BlurTargetView } from 'expo-blur'
+import { StyleSheet, View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import {
@@ -11,16 +12,22 @@ import {
   AGREEMENT_VERSION,
   AgreementModal,
 } from '../components/AgreementModal'
+import { AmbientBackground } from '../components/AmbientBackground'
+import { AnnouncementHost } from '../components/AnnouncementHost'
 import { AppAlertHost } from '../components/AppDialog'
 import { EhallSyncBridges } from '../components/EhallSyncBridges'
+import { GlassBackdropProvider } from '../components/PaperUI'
 import { UpdateDialog } from '../components/UpdateDialog'
+import { ToastHost } from '../components/Toast'
 import { AppProvider } from '../state/AppProvider'
 import { ChargeProvider } from '../state/ChargeProvider'
+import { LaundryProvider } from '../state/LaundryProvider'
 import { ThemeProvider, useTheme } from '../state/ThemeProvider'
 import { UtilityProvider } from '../state/UtilityProvider'
 
 function AppShell() {
   const { mode, colors } = useTheme()
+  const blurTargetRef = useRef<ComponentRef<typeof View>>(null)
   const [agreementReady, setAgreementReady] = useState(false)
   const [agreed, setAgreed] = useState(false)
 
@@ -58,15 +65,38 @@ function AppShell() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
-      {agreementReady && agreed ? (
-        <>
-          <Stack screenOptions={{ headerShown: false, animation: 'fade' }} />
-          <EhallSyncBridges />
-          <UpdateDialog />
-        </>
-      ) : null}
-      {agreementReady && !agreed ? <AgreementModal onAgree={acceptAgreement} /> : null}
+      {/* 只包静态纸本底图（给普通玻璃卡用）；底栏的透视玻璃走 TabBlurTarget（见 components/TabBlurTarget.tsx） */}
+      <BlurTargetView
+        ref={blurTargetRef}
+        collapsable={false}
+        pointerEvents="none"
+        style={StyleSheet.absoluteFill}
+      >
+        <AmbientBackground />
+      </BlurTargetView>
+
+      <GlassBackdropProvider targetRef={blurTargetRef}>
+        <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
+        {agreementReady && agreed ? (
+          <>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                animation: 'slide_from_right',
+                animationDuration: 220,
+                gestureEnabled: true,
+                contentStyle: { backgroundColor: 'transparent' },
+              }}
+            />
+            <EhallSyncBridges />
+            <UpdateDialog />
+            <AnnouncementHost />
+            <ToastHost />
+          </>
+        ) : null}
+        {agreementReady && !agreed ? <AgreementModal onAgree={acceptAgreement} /> : null}
+      </GlassBackdropProvider>
+
       <AppAlertHost />
     </View>
   )
@@ -80,7 +110,9 @@ export default function RootLayout() {
           <AppProvider>
             <UtilityProvider>
               <ChargeProvider>
-                <AppShell />
+                <LaundryProvider>
+                  <AppShell />
+                </LaundryProvider>
               </ChargeProvider>
             </UtilityProvider>
           </AppProvider>

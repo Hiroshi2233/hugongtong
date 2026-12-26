@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { PressableScale } from '../components/PressableScale'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { router, useLocalSearchParams } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { ChevronLeft, RefreshCw, ShieldCheck } from 'lucide-react-native'
 import {
   ActivityIndicator,
-  Pressable,
   StyleSheet,
   Text,
   View,
@@ -25,6 +26,7 @@ import {
 } from '../components/AppDialog'
 import { EHALL_HOME_URL, ONECARD_SSO_URL } from '../services/hbeu'
 import { clearWebViewCacheIfDue } from '../services/webviewCache'
+import { LOGIN_SKIPPED_KEY } from '../services/storage'
 import type { ThemeColors } from '../theme'
 
 const EHALL_READY_JS = String.raw`(function(){
@@ -138,6 +140,7 @@ export default function HbeuLoginScreen() {
     setError(null)
     try {
       await loginEhall()
+      await AsyncStorage.removeItem(LOGIN_SKIPPED_KEY).catch(() => undefined)
       if (nextOneCard) {
         router.replace({
           pathname: '/webview',
@@ -147,7 +150,7 @@ export default function HbeuLoginScreen() {
       }
       setDone(true)
       if (setupMode) {
-        setTimeout(() => router.replace('/(tabs)/timetable'), 550)
+        setTimeout(() => router.replace('/timetable'), 550)
         return
       }
       setTimeout(() => router.back(), 650)
@@ -161,6 +164,11 @@ export default function HbeuLoginScreen() {
       setError(message)
     }
   }, [loginEhall, nextOneCard, setupMode])
+
+  const skipSetup = useCallback(async () => {
+    await AsyncStorage.setItem(LOGIN_SKIPPED_KEY, '1').catch(() => undefined)
+    router.replace('/timetable')
+  }, [])
 
   const onNavigationStateChange = useCallback(
     (nav: WebViewNavigation) => {
@@ -214,32 +222,43 @@ export default function HbeuLoginScreen() {
         {setupMode ? (
           <View style={styles.iconPlaceholder} />
         ) : (
-          <Pressable onPress={() => router.back()} hitSlop={10} style={styles.iconButton}>
+          <PressableScale onPress={() => router.back()} hitSlop={10} style={styles.iconButton}>
             <ChevronLeft size={21} color={colors.text} />
-          </Pressable>
+          </PressableScale>
         )}
         <View style={styles.titleWrap}>
           <Text style={styles.title}>{setupMode ? '登录湖北工程学院办事大厅' : '统一身份认证'}</Text>
           <Text style={styles.subtitle}>湖北工程学院 · 统一身份认证</Text>
         </View>
-        <Pressable onPress={restartLogin} hitSlop={10} style={styles.iconButton}>
+        {setupMode ? (
+          <PressableScale
+            onPress={() => void skipSetup()}
+            disabled={saving || done}
+            hitSlop={8}
+            style={[styles.skipButton, (saving || done) && { opacity: 0.4 }]}
+          >
+            <Text style={styles.skipButtonText}>跳过</Text>
+          </PressableScale>
+        ) : null}
+        <PressableScale onPress={restartLogin} hitSlop={10} style={styles.iconButton}>
           <RefreshCw size={18} color={colors.text} />
-        </Pressable>
+        </PressableScale>
       </View>
 
       <View style={styles.banner}>
         <ShieldCheck size={14} color={colors.indigo} />
         <Text style={styles.bannerText}>
           使用湖北工程学院办事大厅（统一身份认证）账号登录。登录一次后，课表、水电费 / 一卡通、服务大厅会自动使用办事大厅登录态，无需重复登录；电动车充电页需单独导入令牌。账号信息仅保存在本机。
+          {setupMode ? ' 暂不登录可点右上角“跳过”，之后在“我的”或对应功能里再登录。' : ''}
         </Text>
       </View>
 
       {error && !saving && !done ? (
         <View style={styles.errorBanner}>
           <Text style={styles.errorText}>{error}</Text>
-          <Pressable onPress={restartLogin} style={styles.errorButton}>
+          <PressableScale onPress={restartLogin} style={styles.errorButton}>
             <Text style={styles.errorButtonText}>重试</Text>
-          </Pressable>
+          </PressableScale>
         </View>
       ) : null}
 
@@ -334,6 +353,20 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: 12,
       paddingBottom: 10,
     },
+    skipButton: {
+      height: 30,
+      paddingHorizontal: 11,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.surfaceAlt,
+    },
+    skipButtonText: {
+      color: colors.muted,
+      fontSize: 11,
+      fontFamily: 'sans-serif',
+      fontWeight: '700',
+    },
     iconButton: {
       width: 36,
       height: 36,
@@ -395,11 +428,7 @@ function createStyles(colors: ThemeColors) {
       height: 34,
       borderRadius: 999,
       backgroundColor: colors.surface,
-      shadowColor: colors.shadow,
-      shadowOpacity: 0.14,
-      shadowRadius: 12,
-      shadowOffset: { width: 0, height: 4 },
-      elevation: 4,
+      boxShadow: '0px 4px 12px rgba(46,36,22,0.14)',
     },
     loadingText: { color: colors.muted, fontSize: 10.5, fontWeight: '600' },
     overlay: {
@@ -409,7 +438,6 @@ function createStyles(colors: ThemeColors) {
       right: 0,
       bottom: 0,
       zIndex: 20,
-      elevation: 20,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: colors.overlay,
@@ -426,6 +454,7 @@ function createStyles(colors: ThemeColors) {
       marginTop: 5,
       color: colors.muted,
       fontSize: 10,
+      fontFamily: 'sans-serif',
       lineHeight: 15,
       textAlign: 'center',
     },

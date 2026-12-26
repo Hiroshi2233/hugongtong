@@ -10,14 +10,26 @@ import {
   type ReactNode,
 } from 'react'
 import * as H from '../services/hbeu'
+import * as L from '../services/life798'
 import { clearDeepSeekSession } from '../services/deepseek'
 import * as Q from '../services/qzhq'
+import * as EM from '../utils/elecMeters'
 
 const QZHQ_KEY = 'hgt.qzhq.v1'
 const HBEU_KEY = 'hgt.hbeu.v1'
 const EHALL_KEY = 'hgt.ehall.v1'
 const DEVICES_KEY = 'hgt.utility.devices.v1'
 const ROOM_KEY = 'hgt.utility.room.v1'
+const ELEC_METERS_KEY = 'hgt.utility.elecMeters.v1'
+const PROVIDER_KEY = 'hgt.utility.provider.v1'
+
+export type UtilityProviderId = 'qzhq' | 'life798'
+
+export interface Life798Active {
+  deviceId: string
+  kind: L.Life798WaterKind
+  startedAt: number
+}
 
 export type UtilitySlot = 'shower' | 'left' | 'right'
 export type DeviceKind = 'shower' | 'dispenser'
@@ -138,17 +150,55 @@ interface UtilityContextValue {
   elec: ElecData | null
   elecLoading: boolean
   elecError: string | null
+  /** 已保存的电表（支持空调 + 照明等多块表同屏切换） */
+  elecMeters: EM.ElecMeter[]
+  activeElecId: string
+  elecDataById: Record<string, EM.ElecData>
+  elecErrorsById: Record<string, string>
+  selectElecMeter: (id: string) => Promise<void>
+  /** 追加一块电表（空调/照明），返回 'added' | 'updated' | 'limit' | 'invalid' */
+  addElecMeter: (room: ElecRoom, label?: string) => Promise<EM.UpsertMeterResult['status']>
+  removeElecMeter: (id: string) => Promise<void>
+  renameElecMeter: (id: string, label: string) => Promise<void>
   orders: H.ChargeOrder[]
   refreshElec: () => Promise<void>
   room: ElecRoom
   setRoom: (room: ElecRoom) => Promise<void>
   chargeUser: Record<string, unknown> | null
+  provider: UtilityProviderId
+  setProvider: (provider: UtilityProviderId) => Promise<void>
+  life798: L.Life798Session | null
+  life798Captcha: L.Life798Captcha | null
+  life798Devices: L.Life798Device[]
+  life798Statuses: Record<string, boolean | null | undefined>
+  life798Wallet: L.Life798Wallet | null
+  life798Bills: L.Life798Bill[]
+  life798Stats: L.Life798Stats | null
+  life798Active: Life798Active | null
+  life798Loading: boolean
+  life798Error: string | null
+  clearLife798Error: () => void
+  refreshLife798: () => Promise<void>
+  requestLife798Captcha: () => Promise<void>
+  sendLife798Code: (phone: string, imageCaptcha: string) => Promise<void>
+  loginLife798: (phone: string, smsCode: string) => Promise<void>
+  logoutLife798: () => Promise<void>
+  addLife798Device: (deviceId: string) => Promise<void>
+  removeLife798Device: (deviceId: string) => Promise<void>
+  startLife798: (deviceId: string, kind: L.Life798WaterKind) => Promise<void>
+  stopLife798: (deviceId: string, kind: L.Life798WaterKind) => Promise<void>
 }
 
 const UtilityContext = createContext<UtilityContextValue | null>(null)
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function life798Message(err: unknown, fallback: string): string {
+  if (err instanceof L.Life798Error && err.message) return err.message
+  if (err instanceof Error && err.message) return err.message
+  return fallback
 }
 
 export function UtilityProvider({ children }: { children: ReactNode }) {
@@ -170,18 +220,36 @@ export function UtilityProvider({ children }: { children: ReactNode }) {
   const [card, setCard] = useState<CardInfo | null>(null)
   const [cardLoading, setCardLoading] = useState(false)
   const [cardError, setCardError] = useState<string | null>(null)
-  const [elec, setElec] = useState<ElecData | null>(null)
+  const [elecMeters, setElecMeters] = useState<EM.ElecMeter[]>([])
+  const [activeElecId, setActiveElecId] = useState('')
+  const [elecDataById, setElecDataById] = useState<Record<string, EM.ElecData>>({})
+  const [elecErrorsById, setElecErrorsById] = useState<Record<string, string>>({})
   const [elecLoading, setElecLoading] = useState(false)
-  const [elecError, setElecError] = useState<string | null>(null)
   const [orders, setOrders] = useState<H.ChargeOrder[]>([])
-  const [room, setRoomState] = useState<ElecRoom>(defaultRoom)
   const [chargeUser, setChargeUser] = useState<Record<string, unknown> | null>(null)
+  const [provider, setProviderState] = useState<UtilityProviderId>('qzhq')
+  const [life798, setLife798] = useState<L.Life798Session | null>(null)
+  const [life798Captcha, setLife798Captcha] = useState<L.Life798Captcha | null>(null)
+  const [life798Devices, setLife798Devices] = useState<L.Life798Device[]>([])
+  const [life798Statuses, setLife798Statuses] = useState<Record<string, boolean | null | undefined>>({})
+  const [life798Wallet, setLife798Wallet] = useState<L.Life798Wallet | null>(null)
+  const [life798Bills, setLife798Bills] = useState<L.Life798Bill[]>([])
+  const [life798Stats, setLife798Stats] = useState<L.Life798Stats | null>(null)
+  const [life798Active, setLife798Active] = useState<Life798Active | null>(null)
+  const [life798Loading, setLife798Loading] = useState(false)
+  const [life798Error, setLife798Error] = useState<string | null>(null)
 
   const hbeuRef = useRef<H.HbeuSession | null>(null)
   const qzhqRef = useRef<Q.QzhqSession | null>(null)
+  const life798Ref = useRef<L.Life798Session | null>(null)
+  const life798CaptchaRef = useRef<L.Life798Captcha | null>(null)
+  const life798ActiveRef = useRef<Life798Active | null>(null)
   const activeRef = useRef<Partial<Record<UtilitySlot, ActiveWater>>>({})
   const devicesRef = useRef(devices)
-  const roomRef = useRef(room)
+  const elecMetersRef = useRef<EM.ElecMeter[]>([])
+  const activeElecIdRef = useRef('')
+  const elecDataRef = useRef<Record<string, EM.ElecData>>({})
+  const elecErrorsRef = useRef<Record<string, string>>({})
   const stopGuardsRef = useRef<
     Partial<Record<UtilitySlot, { timeIds?: string; until: number }>>
   >({})
@@ -199,23 +267,43 @@ export function UtilityProvider({ children }: { children: ReactNode }) {
     devicesRef.current = devices
   }, [devices])
   useEffect(() => {
-    roomRef.current = room
-  }, [room])
+    life798CaptchaRef.current = life798Captcha
+  }, [life798Captcha])
+  useEffect(() => {
+    life798ActiveRef.current = life798Active
+  }, [life798Active])
+
+  const activeElecMeter = useMemo(
+    () => elecMeters.find((meter) => meter.id === activeElecId) ?? elecMeters[0] ?? null,
+    [activeElecId, elecMeters],
+  )
+  const room: ElecRoom = activeElecMeter ? EM.elecRoomFromMeter(activeElecMeter) : defaultRoom()
+  const elec: ElecData | null = activeElecMeter ? elecDataById[activeElecMeter.id] ?? null : null
+  const elecError: string | null = activeElecMeter ? elecErrorsById[activeElecMeter.id] ?? null : null
 
   // 初始化：只读取本机已保存的登录态、设备绑定和电费房间
   useEffect(() => {
     let cancelled = false
     ;(async () => {
-      const [storedQ, storedH, storedDevices, storedRoom, storedEhall] =
+      const [storedQ, storedH, storedDevices, storedRoom, storedEhall, storedProvider, storedLife798, storedMeters] =
         await Promise.all([
           AsyncStorage.getItem(QZHQ_KEY),
           AsyncStorage.getItem(HBEU_KEY),
           AsyncStorage.getItem(DEVICES_KEY),
           AsyncStorage.getItem(ROOM_KEY),
           AsyncStorage.getItem(EHALL_KEY),
+          AsyncStorage.getItem(PROVIDER_KEY),
+          L.loadLife798Session(),
+          AsyncStorage.getItem(ELEC_METERS_KEY),
         ])
       if (cancelled) return
       setEhallLogged(storedEhall === '1')
+      if (storedProvider === 'life798') setProviderState('life798')
+      if (storedLife798) {
+        life798Ref.current = storedLife798
+        setLife798(storedLife798)
+        setLife798Loading(true)
+      }
 
       if (storedQ) {
         try {
@@ -243,13 +331,12 @@ export function UtilityProvider({ children }: { children: ReactNode }) {
           setDevices({ shower: null, left: null, right: null })
         }
       }
-      if (storedRoom) {
-        try {
-          setRoomState(JSON.parse(storedRoom) as ElecRoom)
-        } catch {
-          setRoomState(defaultRoom())
-        }
-      }
+      // 多电表状态：自动从旧版单房间存储（hgt.utility.room.v1）无损迁移
+      const meterState = EM.hydrateElecMetersState(storedMeters, storedRoom)
+      elecMetersRef.current = meterState.meters
+      activeElecIdRef.current = meterState.activeId
+      setElecMeters(meterState.meters)
+      setActiveElecId(meterState.activeId)
       setHydrated(true)
     })()
     return () => {
@@ -334,7 +421,10 @@ export function UtilityProvider({ children }: { children: ReactNode }) {
           hbeuRef.current = null
           await AsyncStorage.removeItem(HBEU_KEY).catch(() => undefined)
           setCard(null)
-          setElec(null)
+          elecDataRef.current = {}
+          elecErrorsRef.current = {}
+          setElecDataById({})
+          setElecErrorsById({})
           setOrders([])
           setChargeUser(null)
           throw new H.HbeuError('一卡通校园服务登录已过期，请重新登录。', 401)
@@ -373,28 +463,54 @@ export function UtilityProvider({ children }: { children: ReactNode }) {
   const refreshElec = useCallback(async () => {
     if (!hbeuRef.current) return
     setElecLoading(true)
-    setElecError(null)
-    const currentRoom = roomRef.current
-    const hasRoom = Boolean(currentRoom.xiaoqu && currentRoom.loudong && currentRoom.room)
+    const meters = elecMetersRef.current
     try {
-      const [info, orderList, user] = await Promise.all([
-        hasRoom
-          ? runHbeu((s) =>
-              H.queryElectricity(s, {
-                xiaoqu: currentRoom.xiaoqu,
-                loudong: currentRoom.loudong,
-                room: currentRoom.room,
-              }),
-            )
-          : Promise.resolve(null),
+      const [orderList, user, results] = await Promise.all([
         runHbeu((s) => H.fetchChargeOrders(s)).catch(() => [] as H.ChargeOrder[]),
         runHbeu((s) => H.fetchChargeUser(s)).catch(() => null),
+        Promise.allSettled(
+          meters.map(async (meter) => ({
+            id: meter.id,
+            data: {
+              ...(await runHbeu((s) =>
+                H.queryElectricity(s, {
+                  xiaoqu: meter.xiaoqu,
+                  loudong: meter.loudong,
+                  room: meter.room,
+                }),
+              )),
+              updatedAt: Date.now(),
+            } as EM.ElecData,
+          })),
+        ),
       ])
-      setElec(info ? { ...info, updatedAt: Date.now() } : null)
+      const outcomes: EM.MeterRefreshOutcome[] = []
+      results.forEach((result, index) => {
+        const meter = meters[index]
+        if (!meter) return
+        if (result.status === 'fulfilled') {
+          outcomes.push({ id: result.value.id, data: result.value.data })
+        } else {
+          outcomes.push({
+            id: meter.id,
+            error: result.reason instanceof Error ? result.reason.message : '电费查询失败',
+          })
+        }
+      })
+      const merged = EM.mergeMeterRefreshResults(
+        meters,
+        elecDataRef.current,
+        elecErrorsRef.current,
+        outcomes,
+      )
+      elecDataRef.current = merged.dataById
+      elecErrorsRef.current = merged.errorsById
+      setElecDataById(merged.dataById)
+      setElecErrorsById(merged.errorsById)
       setOrders(orderList)
       if (user) setChargeUser(user)
-    } catch (err) {
-      setElecError(err instanceof Error ? err.message : '电费查询失败')
+    } catch {
+      /* 单表失败已在 mergeMeterRefreshResults 里保留旧读数并记录错误 */
     } finally {
       setElecLoading(false)
     }
@@ -404,18 +520,19 @@ export function UtilityProvider({ children }: { children: ReactNode }) {
     setHbeu(session)
     hbeuRef.current = session
     setCardError(null)
-    setElecError(null)
     await AsyncStorage.setItem(HBEU_KEY, JSON.stringify(session)).catch(() => undefined)
   }, [])
 
   const logoutHbeu = useCallback(async () => {
     setHbeu(null)
     setCard(null)
-    setElec(null)
+    elecDataRef.current = {}
+    elecErrorsRef.current = {}
+    setElecDataById({})
+    setElecErrorsById({})
     setOrders([])
     setChargeUser(null)
     setCardError(null)
-    setElecError(null)
     await AsyncStorage.removeItem(HBEU_KEY).catch(() => undefined)
   }, [])
 
@@ -438,12 +555,305 @@ export function UtilityProvider({ children }: { children: ReactNode }) {
     void refreshElec()
   }, [hydrated, hbeu, refreshCard, refreshElec])
 
-  const setRoom = useCallback(async (next: ElecRoom) => {
-    setRoomState(next)
-    roomRef.current = next
-    await AsyncStorage.setItem(ROOM_KEY, JSON.stringify(next)).catch(() => undefined)
-    await refreshElec()
-  }, [refreshElec])
+  const readElecState = useCallback(
+    (): EM.ElecMetersState => ({
+      meters: elecMetersRef.current,
+      activeId: activeElecIdRef.current,
+    }),
+    [],
+  )
+
+  const commitElecState = useCallback((next: EM.ElecMetersState) => {
+    elecMetersRef.current = next.meters
+    activeElecIdRef.current = next.activeId
+    setElecMeters(next.meters)
+    setActiveElecId(next.activeId)
+    void AsyncStorage.setItem(ELEC_METERS_KEY, JSON.stringify(next)).catch(() => undefined)
+    // 旧版单房间存储同步写一份，降级旧版本时还能读到当前选中的房间
+    const active = next.meters.find((meter) => meter.id === next.activeId) ?? next.meters[0]
+    if (active) {
+      void AsyncStorage.setItem(ROOM_KEY, JSON.stringify(EM.elecRoomFromMeter(active))).catch(
+        () => undefined,
+      )
+    }
+  }, [])
+
+  const setRoom = useCallback(
+    async (next: ElecRoom) => {
+      const prev = readElecState()
+      // 已有电表时替换当前这块表（切换房间）；没有则新增
+      const result = EM.upsertElecMeter(prev, next, prev.meters.length ? 'replace' : 'add')
+      if (result.meter) commitElecState(result.state)
+      await refreshElec()
+    },
+    [commitElecState, readElecState, refreshElec],
+  )
+
+  const selectElecMeter = useCallback(
+    async (id: string) => {
+      const prev = readElecState()
+      const next = EM.selectElecMeter(prev, id)
+      if (next === prev) return
+      commitElecState(next)
+      if (!elecDataRef.current[id]) await refreshElec()
+    },
+    [commitElecState, readElecState, refreshElec],
+  )
+
+  const addElecMeter = useCallback(
+    async (nextRoom: ElecRoom, label?: string) => {
+      const prev = readElecState()
+      const result = EM.upsertElecMeter(prev, nextRoom, 'add', { label })
+      if (result.meter && (result.status === 'added' || result.status === 'updated')) {
+        commitElecState(result.state)
+        await refreshElec()
+      }
+      return result.status
+    },
+    [commitElecState, readElecState, refreshElec],
+  )
+
+  const removeElecMeter = useCallback(
+    async (id: string) => {
+      const prev = readElecState()
+      const next = EM.removeElecMeter(prev, id)
+      if (next === prev) return
+      commitElecState(next)
+      const nextData = { ...elecDataRef.current }
+      delete nextData[id]
+      elecDataRef.current = nextData
+      setElecDataById(nextData)
+      const nextErrors = { ...elecErrorsRef.current }
+      delete nextErrors[id]
+      elecErrorsRef.current = nextErrors
+      setElecErrorsById(nextErrors)
+    },
+    [commitElecState, readElecState],
+  )
+
+  const renameElecMeter = useCallback(
+    async (id: string, label: string) => {
+      const prev = readElecState()
+      const next = EM.renameElecMeter(prev, id, label)
+      if (next === prev) return
+      commitElecState(next)
+    },
+    [commitElecState, readElecState],
+  )
+
+  const clearLife798SessionState = useCallback(async (message: string | null = null) => {
+    life798Ref.current = null
+    life798ActiveRef.current = null
+    setLife798(null)
+    setLife798Devices([])
+    setLife798Statuses({})
+    setLife798Wallet(null)
+    setLife798Bills([])
+    setLife798Stats(null)
+    setLife798Active(null)
+    setLife798Error(message)
+    await L.clearLife798Session()
+  }, [])
+
+  const refreshLife798 = useCallback(async () => {
+    const session = life798Ref.current
+    if (!session) return
+    setLife798Loading(true)
+    try {
+      const [devices, walletResult, billsResult] = await Promise.all([
+        L.fetchLife798Devices(session),
+        L.fetchLife798Wallet(session).catch(() => null),
+        L.fetchLife798Bills(session).catch(() => null),
+      ])
+      if (life798Ref.current?.token !== session.token) return
+      setLife798Devices(devices)
+      setLife798Wallet(walletResult)
+      if (billsResult) {
+        setLife798Bills(billsResult.bills)
+        setLife798Stats(billsResult.stats)
+      }
+      setLife798Error(null)
+      const statusTargets = devices.filter((item) => item.kind !== 'drink').slice(0, 8)
+      if (statusTargets.length) {
+        const entries = await Promise.all(
+          statusTargets.map(async (device) => {
+            try {
+              const status = await L.fetchLife798DeviceStatus(session, device.id)
+              return [device.id, status.idle] as const
+            } catch {
+              return [device.id, undefined] as const
+            }
+          }),
+        )
+        if (life798Ref.current?.token !== session.token) return
+        setLife798Statuses((prev) => {
+          const next = { ...prev }
+          for (const [id, idle] of entries) next[id] = idle
+          return next
+        })
+      }
+    } catch (err) {
+      if (err instanceof L.Life798Error && err.authInvalid) {
+        await clearLife798SessionState(err.message)
+        return
+      }
+      setLife798Error(life798Message(err, '慧生活798 数据刷新失败，请稍后重试。'))
+    } finally {
+      setLife798Loading(false)
+    }
+  }, [clearLife798SessionState])
+
+  useEffect(() => {
+    if (!hydrated || !life798) return
+    void refreshLife798()
+  }, [hydrated, life798, refreshLife798])
+
+  const setProvider = useCallback(async (next: UtilityProviderId) => {
+    setProviderState(next)
+    await AsyncStorage.setItem(PROVIDER_KEY, next).catch(() => undefined)
+    if (next === 'life798' && life798Ref.current) void refreshLife798()
+  }, [refreshLife798])
+
+  const requestLife798Captcha = useCallback(async () => {
+    setLife798Error(null)
+    const captcha = await L.fetchLife798Captcha()
+    life798CaptchaRef.current = captcha
+    setLife798Captcha(captcha)
+  }, [])
+
+  const sendLife798Code = useCallback(async (phone: string, imageCaptcha: string) => {
+    const captcha = life798CaptchaRef.current
+    if (!captcha) throw new L.Life798Error('请先获取图形验证码')
+    await L.sendLife798SmsCode({ doubleRandom: captcha.doubleRandom, imageCaptcha, phone })
+  }, [])
+
+  const loginLife798 = useCallback(async (phone: string, smsCode: string) => {
+    setLife798Error(null)
+    const session = await L.loginLife798(phone, smsCode)
+    life798Ref.current = session
+    setLife798(session)
+    setLife798Loading(true)
+    await L.saveLife798Session(session)
+  }, [])
+
+  const logoutLife798 = useCallback(async () => {
+    await clearLife798SessionState(null)
+  }, [clearLife798SessionState])
+
+  const clearLife798Error = useCallback(() => setLife798Error(null), [])
+
+  const addLife798Device = useCallback(
+    async (deviceId: string) => {
+      const session = life798Ref.current
+      if (!session) throw new L.Life798Error('请先登录慧生活798。')
+      const id = deviceId.trim()
+      if (!id) throw new L.Life798Error('请输入设备编号')
+      try {
+        await L.setLife798Favorite(session, id, false)
+        await refreshLife798()
+      } catch (err) {
+        if (err instanceof L.Life798Error && err.authInvalid) {
+          await clearLife798SessionState(err.message)
+        }
+        throw err
+      }
+    },
+    [clearLife798SessionState, refreshLife798],
+  )
+
+  const removeLife798Device = useCallback(
+    async (deviceId: string) => {
+      const session = life798Ref.current
+      if (!session) throw new L.Life798Error('请先登录慧生活798。')
+      if (life798ActiveRef.current?.deviceId === deviceId) {
+        throw new L.Life798Error('设备正在使用中，请先停止后再移除。')
+      }
+      try {
+        await L.setLife798Favorite(session, deviceId, true)
+        await refreshLife798()
+      } catch (err) {
+        if (err instanceof L.Life798Error && err.authInvalid) {
+          await clearLife798SessionState(err.message)
+        }
+        throw err
+      }
+    },
+    [clearLife798SessionState, refreshLife798],
+  )
+
+  const startLife798 = useCallback(
+    async (deviceId: string, kind: L.Life798WaterKind) => {
+      const session = life798Ref.current
+      if (!session) throw new L.Life798Error('请先登录慧生活798。')
+      if (life798ActiveRef.current) throw new L.Life798Error('已有设备正在使用，请先停止。')
+      try {
+        await L.startLife798Device(session, deviceId, kind)
+        const active: Life798Active = { deviceId, kind, startedAt: Date.now() }
+        life798ActiveRef.current = active
+        setLife798Active(active)
+        setLife798Statuses((prev) => ({ ...prev, [deviceId]: false }))
+      } catch (err) {
+        if (err instanceof L.Life798Error && err.authInvalid) {
+          await clearLife798SessionState(err.message)
+        }
+        throw err
+      }
+    },
+    [clearLife798SessionState],
+  )
+
+  const stopLife798 = useCallback(
+    async (deviceId: string, kind: L.Life798WaterKind) => {
+      const session = life798Ref.current
+      if (!session) throw new L.Life798Error('请先登录慧生活798。')
+      try {
+        await L.stopLife798Device(session, deviceId, kind)
+        life798ActiveRef.current = null
+        setLife798Active(null)
+        setLife798Statuses((prev) => ({ ...prev, [deviceId]: true }))
+        setTimeout(() => {
+          void refreshLife798()
+        }, 1800)
+      } catch (err) {
+        if (err instanceof L.Life798Error && err.authInvalid) {
+          await clearLife798SessionState(err.message)
+        }
+        throw err
+      }
+    },
+    [clearLife798SessionState, refreshLife798],
+  )
+
+  useEffect(() => {
+    if (!hydrated || !life798Active) return undefined
+    const active = life798Active
+    if (active.kind !== 'bath') return undefined
+    let idleStreak = 0
+    const timer = setInterval(() => {
+      const session = life798Ref.current
+      if (!session) return
+      void L.fetchLife798DeviceStatus(session, active.deviceId)
+        .then((status) => {
+          setLife798Statuses((prev) => ({ ...prev, [active.deviceId]: status.idle }))
+          if (status.idle) idleStreak += 1
+          else idleStreak = 0
+          if (
+            status.idle &&
+            idleStreak >= 2 &&
+            Date.now() - active.startedAt > 10000 &&
+            life798ActiveRef.current?.deviceId === active.deviceId
+          ) {
+            life798ActiveRef.current = null
+            setLife798Active(null)
+            setTimeout(() => {
+              void refreshLife798()
+            }, 1200)
+          }
+        })
+        .catch(() => undefined)
+    }, 7000)
+    return () => clearInterval(timer)
+  }, [hydrated, life798Active, refreshLife798])
 
   const refreshStatus = useCallback(
     async (slot: UtilitySlot) => {
@@ -822,11 +1232,41 @@ export function UtilityProvider({ children }: { children: ReactNode }) {
       elec,
       elecLoading,
       elecError,
+      elecMeters,
+      activeElecId,
+      elecDataById,
+      elecErrorsById,
+      selectElecMeter,
+      addElecMeter,
+      removeElecMeter,
+      renameElecMeter,
       orders,
       refreshElec,
       room,
       setRoom,
       chargeUser,
+      provider,
+      setProvider,
+      life798,
+      life798Captcha,
+      life798Devices,
+      life798Statuses,
+      life798Wallet,
+      life798Bills,
+      life798Stats,
+      life798Active,
+      life798Loading,
+      life798Error,
+      clearLife798Error,
+      refreshLife798,
+      requestLife798Captcha,
+      sendLife798Code,
+      loginLife798,
+      logoutLife798,
+      addLife798Device,
+      removeLife798Device,
+      startLife798,
+      stopLife798,
     }),
     [
       hydrated,
@@ -863,11 +1303,41 @@ export function UtilityProvider({ children }: { children: ReactNode }) {
       elec,
       elecLoading,
       elecError,
+      elecMeters,
+      activeElecId,
+      elecDataById,
+      elecErrorsById,
+      selectElecMeter,
+      addElecMeter,
+      removeElecMeter,
+      renameElecMeter,
       orders,
       refreshElec,
       room,
       setRoom,
       chargeUser,
+      provider,
+      setProvider,
+      life798,
+      life798Captcha,
+      life798Devices,
+      life798Statuses,
+      life798Wallet,
+      life798Bills,
+      life798Stats,
+      life798Active,
+      life798Loading,
+      life798Error,
+      clearLife798Error,
+      refreshLife798,
+      requestLife798Captcha,
+      sendLife798Code,
+      loginLife798,
+      logoutLife798,
+      addLife798Device,
+      removeLife798Device,
+      startLife798,
+      stopLife798,
     ],
   )
 

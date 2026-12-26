@@ -1,8 +1,10 @@
 import { useMemo, type ReactNode } from 'react'
 import { Minus, Plus, type LucideIcon } from 'lucide-react-native'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
 import { useTheme } from '../state/ThemeProvider'
 import type { ThemeColors } from '../theme'
+import { PAPER_BODY_FONT, PAPER_LABEL_FONT } from '../theme/paper'
+import { PressableScale } from './PressableScale'
 
 export function SettingRow({
   icon: Icon,
@@ -20,7 +22,7 @@ export function SettingRow({
   const styles = useStyles()
   return (
     <View style={styles.row}>
-      <View style={[styles.icon, { backgroundColor: `${tint}18` }]}>
+      <View style={[styles.icon, { backgroundColor: `${tint}18`, borderColor: `${tint}24` }]}>
         <Icon size={16} color={tint} />
       </View>
       <View style={styles.text}>
@@ -53,97 +55,96 @@ export function Stepper({
   const styles = useStyles()
   return (
     <View style={styles.stepper} accessibilityRole="adjustable" accessibilityLabel={label}>
-      <Pressable
+      <PressableScale
+        scaleTo={0.86}
         disabled={value <= min}
         onPress={() => onChange(Math.max(min, value - step))}
         style={[styles.stepButton, value <= min && styles.stepDisabled]}
         hitSlop={6}
       >
         <Minus size={13} color={colors.muted} />
-      </Pressable>
+      </PressableScale>
       <View style={styles.stepValue}>
         <Text style={styles.stepNumber}>{value}</Text>
         <Text style={styles.stepUnit}>{unit}</Text>
       </View>
-      <Pressable
+      <PressableScale
+        scaleTo={0.86}
         disabled={value >= max}
         onPress={() => onChange(Math.min(max, value + step))}
         style={[styles.stepButton, value >= max && styles.stepDisabled]}
         hitSlop={6}
       >
         <Plus size={13} color={colors.muted} />
-      </Pressable>
+      </PressableScale>
     </View>
   )
 }
 
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 13,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.line,
-  },
-  icon: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  text: {
-    flex: 1,
-    minWidth: 0,
-  },
-  label: {
-    color: colors.text,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  sub: {
-    marginTop: 2,
-    color: colors.subtle,
-    fontSize: 9.5,
-    lineHeight: 14,
-  },
-  value: {
-    flexShrink: 0,
-  },
-  stepper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  stepButton: {
-    width: 26,
-    height: 26,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surfaceAlt,
-  },
-  stepDisabled: {
-    opacity: 0.32,
-  },
-  stepValue: {
-    minWidth: 38,
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'center',
-    gap: 1,
-  },
-  stepNumber: {
-    color: colors.text,
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  stepUnit: {
-    color: colors.subtle,
-    fontSize: 9,
-  },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingVertical: 13,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.line,
+    },
+    icon: {
+      width: 34,
+      height: 34,
+      borderRadius: 12,
+      borderWidth: StyleSheet.hairlineWidth,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    text: { flex: 1, minWidth: 0 },
+    label: {
+      color: colors.text,
+      fontFamily: PAPER_LABEL_FONT,
+      fontSize: 13.5,
+      fontWeight: '600',
+    },
+    sub: {
+      marginTop: 2,
+      color: colors.muted,
+      fontFamily: PAPER_BODY_FONT,
+      fontSize: 10.5,
+      lineHeight: 15,
+    },
+    value: { flexShrink: 0 },
+    stepper: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    stepButton: {
+      width: 28,
+      height: 28,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.surfaceAlt,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.line,
+    },
+    stepDisabled: { opacity: 0.32 },
+    stepValue: {
+      minWidth: 40,
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      justifyContent: 'center',
+      gap: 1,
+    },
+    stepNumber: {
+      color: colors.text,
+      fontFamily: PAPER_LABEL_FONT,
+      fontSize: 13,
+      fontWeight: '700',
+      fontVariant: ['tabular-nums'],
+    },
+    stepUnit: {
+      color: colors.muted,
+      fontFamily: PAPER_BODY_FONT,
+      fontSize: 9.5,
+    },
   })
 }
 

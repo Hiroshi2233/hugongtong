@@ -66,7 +66,16 @@ export function cleanupAppCache(options?: { aggressive?: boolean }): number {
   let freed = 0
 
   for (const entry of listEntries(new Directory(Paths.cache, 'updates'))) {
-    if (!(entry instanceof File)) continue
+    if (!(entry instanceof File)) {
+      if (aggressive && (entry.name || '').startsWith('.parts-')) {
+        try {
+          entry.delete()
+        } catch {
+          /* 忽略清理失败 */
+        }
+      }
+      continue
+    }
     if (aggressive || isOlderThan(entry, UPDATE_GRACE_MS, now)) {
       freed += removeEntry(entry)
     }
@@ -154,7 +163,15 @@ export function clearAppCache(): number {
   let freed = 0
   for (const dirName of ['updates', 'DocumentPicker']) {
     for (const entry of listEntries(new Directory(Paths.cache, dirName))) {
-      if (entry instanceof File) freed += removeEntry(entry)
+      if (entry instanceof File) {
+        freed += removeEntry(entry)
+      } else {
+        try {
+          entry.delete()
+        } catch {
+          /* 忽略清理失败 */
+        }
+      }
     }
   }
   for (const entry of listEntries(Paths.cache)) {

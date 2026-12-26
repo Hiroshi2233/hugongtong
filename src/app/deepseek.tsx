@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
+import { PressableScale } from '../components/PressableScale'
 import { router } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import * as Clipboard from 'expo-clipboard'
@@ -1022,9 +1023,9 @@ export default function DeepSeekScreen() {
 
   const renderHeader = () => (
     <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-      <Pressable onPress={() => router.back()} hitSlop={10} style={styles.headerButton}>
+      <PressableScale onPress={() => router.back()} hitSlop={10} style={styles.headerButton}>
         <ArrowLeft size={21} color={colors.text} />
-      </Pressable>
+      </PressableScale>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={styles.headerTitle} numberOfLines={1}>
           {activeApp?.name || 'DeepSeek'}
@@ -1035,20 +1036,20 @@ export default function DeepSeekScreen() {
       </View>
       {phase === 'ready' ? (
         <>
-          <Pressable
+          <PressableScale
             onPress={() => setSheet('apps')}
             hitSlop={8}
             style={styles.headerButton}
           >
             <LayoutGrid size={19} color={colors.text} />
-          </Pressable>
-          <Pressable
+          </PressableScale>
+          <PressableScale
             onPress={() => setSheet('history')}
             hitSlop={8}
             style={styles.headerButton}
           >
             <MessagesSquare size={19} color={colors.text} />
-          </Pressable>
+          </PressableScale>
         </>
       ) : null}
     </View>
@@ -1117,7 +1118,7 @@ export default function DeepSeekScreen() {
           </View>
           {item.resources && item.resources.length ? (
             <View style={styles.resources}>
-              <Pressable
+              <PressableScale
                 onPress={() =>
                   setExpandedResources((prev) => ({
                     ...prev,
@@ -1138,10 +1139,10 @@ export default function DeepSeekScreen() {
                 <Text style={styles.resourcesToggle}>
                   {expandedResources[item.id] ? '收起' : '展开'}
                 </Text>
-              </Pressable>
+              </PressableScale>
               {expandedResources[item.id]
                 ? item.resources.map((resource, resourceIndex) => (
-                    <Pressable
+                    <PressableScale
                       key={`${item.id}-r${resourceIndex}`}
                       onPress={() => {
                         const target = absoluteAiUrl(resource.url)
@@ -1164,21 +1165,21 @@ export default function DeepSeekScreen() {
                           {resource.url}
                         </Text>
                       ) : null}
-                    </Pressable>
+                    </PressableScale>
                   ))
                 : null}
             </View>
           ) : null}
           {!item.pending && item.content.trim() ? (
             <View style={styles.answerActions}>
-              <Pressable
+              <PressableScale
                 onPress={() => copyAnswer(item.content)}
                 hitSlop={8}
                 style={styles.answerAction}
               >
                 <Copy size={13} color={colors.muted} />
                 <Text style={styles.answerActionText}>复制</Text>
-              </Pressable>
+              </PressableScale>
             </View>
           ) : null}
         </View>
@@ -1205,7 +1206,7 @@ export default function DeepSeekScreen() {
           <View style={styles.suggestions}>
             <Text style={styles.suggestionsTitle}>试试这样问</Text>
             {params.suggestedQuestions.map((question) => (
-              <Pressable
+              <PressableScale
                 key={question}
                 disabled={sending}
                 onPress={() => void sendMessage(question)}
@@ -1215,7 +1216,7 @@ export default function DeepSeekScreen() {
                 ]}
               >
                 <Text style={styles.suggestionText}>{question}</Text>
-              </Pressable>
+              </PressableScale>
             ))}
           </View>
         ) : null}
@@ -1229,7 +1230,7 @@ export default function DeepSeekScreen() {
     return (
       <View style={[styles.composerWrap, { paddingBottom: Math.max(insets.bottom, 10) }]}>
         {showFormButton ? (
-          <Pressable
+          <PressableScale
             onPress={() => setSheet('form')}
             style={({ pressed }) => [styles.formBanner, pressed && { opacity: 0.75 }]}
           >
@@ -1239,7 +1240,7 @@ export default function DeepSeekScreen() {
             </Text>
             {hasRequiredMissing ? <Text style={styles.formRequiredTag}>有必填项</Text> : null}
             <Text style={styles.formBannerAction}>填写</Text>
-          </Pressable>
+          </PressableScale>
         ) : null}
         {files.length ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pendingFiles}>
@@ -1253,9 +1254,9 @@ export default function DeepSeekScreen() {
                 <Text style={styles.pendingFileName} numberOfLines={1}>
                   {file.name}
                 </Text>
-                <Pressable onPress={() => removeChatFile(file.id)} hitSlop={6}>
+                <PressableScale onPress={() => removeChatFile(file.id)} hitSlop={6}>
                   <X size={13} color={colors.muted} />
-                </Pressable>
+                </PressableScale>
               </View>
             ))}
           </ScrollView>
@@ -1270,7 +1271,7 @@ export default function DeepSeekScreen() {
         ) : null}
         <View style={styles.composer}>
           {canAttach ? (
-            <Pressable
+            <PressableScale
               onPress={() => void pickFiles('chat')}
               disabled={sending || uploading}
               hitSlop={6}
@@ -1281,7 +1282,7 @@ export default function DeepSeekScreen() {
               ) : (
                 <Paperclip size={19} color={sending ? colors.subtle : colors.muted} />
               )}
-            </Pressable>
+            </PressableScale>
           ) : null}
           <TextInput
             value={input}
@@ -1295,11 +1296,11 @@ export default function DeepSeekScreen() {
             textAlignVertical="center"
           />
           {sending ? (
-            <Pressable onPress={stopGeneration} style={styles.stopButton} hitSlop={6}>
+            <PressableScale onPress={stopGeneration} style={styles.stopButton} hitSlop={6}>
               <Square size={15} color="#ffffff" fill="#ffffff" />
-            </Pressable>
+            </PressableScale>
           ) : (
-            <Pressable
+            <PressableScale
               onPress={() => void sendMessage()}
               disabled={!input.trim() || uploading}
               style={[
@@ -1309,7 +1310,7 @@ export default function DeepSeekScreen() {
               hitSlop={6}
             >
               <Send size={17} color="#ffffff" />
-            </Pressable>
+            </PressableScale>
           )}
         </View>
       </View>
@@ -1322,16 +1323,16 @@ export default function DeepSeekScreen() {
         <>
           <View style={styles.sheetHeader}>
             <Text style={styles.sheetTitle}>AI 应用（{apps.length}）</Text>
-            <Pressable onPress={() => setSheet(null)} hitSlop={8} style={styles.sheetClose}>
+            <PressableScale onPress={() => setSheet(null)} hitSlop={8} style={styles.sheetClose}>
               <X size={18} color={colors.muted} />
-            </Pressable>
+            </PressableScale>
           </View>
           <Text style={styles.sheetNote}>湖北工程学院 AI 智能体平台，点选应用即可开始对话。</Text>
           <ScrollView style={styles.sheetList} contentContainerStyle={{ paddingBottom: 10 }}>
             {apps.map((app) => {
               const selected = activeApp?.id === app.id
               return (
-                <Pressable
+                <PressableScale
                   key={app.id}
                   onPress={() => selectApp(app)}
                   style={({ pressed }) => [
@@ -1350,11 +1351,11 @@ export default function DeepSeekScreen() {
                     <Text style={styles.appRowMode}>{modeLabel(app.mode)}</Text>
                   </View>
                   {selected ? <Check size={17} color={ACCENT} /> : null}
-                </Pressable>
+                </PressableScale>
               )
             })}
           </ScrollView>
-          <Pressable
+          <PressableScale
             onPress={() => {
               setSheet(null)
               appAlert('切换登录账号', '将清除本机保存的 AI 登录状态，并通过统一身份认证重新登录。', [
@@ -1366,7 +1367,7 @@ export default function DeepSeekScreen() {
           >
             <RefreshCw size={15} color={colors.muted} />
             <Text style={styles.sheetFooterText}>切换统一认证账号 / 重新登录</Text>
-          </Pressable>
+          </PressableScale>
         </>
       )
     }
@@ -1375,14 +1376,14 @@ export default function DeepSeekScreen() {
         <>
           <View style={styles.sheetHeader}>
             <Text style={styles.sheetTitle}>对话记录</Text>
-            <Pressable onPress={() => setSheet(null)} hitSlop={8} style={styles.sheetClose}>
+            <PressableScale onPress={() => setSheet(null)} hitSlop={8} style={styles.sheetClose}>
               <X size={18} color={colors.muted} />
-            </Pressable>
+            </PressableScale>
           </View>
-          <Pressable onPress={startNewChat} style={styles.newChatButton}>
+          <PressableScale onPress={startNewChat} style={styles.newChatButton}>
             <Plus size={17} color={ACCENT} />
             <Text style={styles.newChatText}>新建对话</Text>
-          </Pressable>
+          </PressableScale>
           <ScrollView style={styles.sheetList} contentContainerStyle={{ paddingBottom: 10 }}>
             {historyLoading ? (
               <View style={styles.sheetLoading}>
@@ -1393,7 +1394,7 @@ export default function DeepSeekScreen() {
               conversations.map((conversation) => {
                 const selected = convId === conversation.id
                 return (
-                  <Pressable
+                  <PressableScale
                     key={conversation.id}
                     onPress={() => void openConversation(conversation)}
                     style={({ pressed }) => [
@@ -1411,14 +1412,14 @@ export default function DeepSeekScreen() {
                         {formatChatTime(conversation.updatedAt || conversation.createdAt)}
                       </Text>
                     </View>
-                    <Pressable
+                    <PressableScale
                       onPress={() => deleteConversation(conversation)}
                       hitSlop={10}
                       style={styles.deleteButton}
                     >
                       <Trash size={15} color={colors.muted} />
-                    </Pressable>
-                  </Pressable>
+                    </PressableScale>
+                  </PressableScale>
                 )
               })
             ) : (
@@ -1436,9 +1437,9 @@ export default function DeepSeekScreen() {
         <>
           <View style={styles.sheetHeader}>
             <Text style={styles.sheetTitle}>参数设置</Text>
-            <Pressable onPress={() => setSheet(null)} hitSlop={8} style={styles.sheetClose}>
+            <PressableScale onPress={() => setSheet(null)} hitSlop={8} style={styles.sheetClose}>
               <X size={18} color={colors.muted} />
-            </Pressable>
+            </PressableScale>
           </View>
           <ScrollView
             style={styles.sheetList}
@@ -1459,7 +1460,7 @@ export default function DeepSeekScreen() {
                       {field.options.map((option) => {
                         const selected = value === option
                         return (
-                          <Pressable
+                          <PressableScale
                             key={option}
                             onPress={() =>
                               setInputValues((prev) => ({
@@ -1483,7 +1484,7 @@ export default function DeepSeekScreen() {
                             >
                               {option}
                             </Text>
-                          </Pressable>
+                          </PressableScale>
                         )
                       })}
                     </View>
@@ -1495,15 +1496,15 @@ export default function DeepSeekScreen() {
                           <Text style={styles.fieldFileName} numberOfLines={1}>
                             {file.name}
                           </Text>
-                          <Pressable
+                          <PressableScale
                             onPress={() => removeVariableFile(field.variable, file.id)}
                             hitSlop={8}
                           >
                             <X size={14} color={colors.muted} />
-                          </Pressable>
+                          </PressableScale>
                         </View>
                       ))}
-                      <Pressable
+                      <PressableScale
                         onPress={() => void pickFiles('variable', field)}
                         disabled={uploading}
                         style={styles.fieldFileButton}
@@ -1516,7 +1517,7 @@ export default function DeepSeekScreen() {
                         <Text style={styles.fieldFileButtonText}>
                           {chosenFiles.length ? '继续添加文件' : '选择文件'}
                         </Text>
-                      </Pressable>
+                      </PressableScale>
                     </View>
                   ) : (
                     <TextInput
@@ -1538,9 +1539,9 @@ export default function DeepSeekScreen() {
                 </View>
               )
             })}
-            <Pressable onPress={() => setSheet(null)} style={styles.formDoneButton}>
+            <PressableScale onPress={() => setSheet(null)} style={styles.formDoneButton}>
               <Text style={styles.formDoneText}>完成</Text>
-            </Pressable>
+            </PressableScale>
           </ScrollView>
         </>
       )
@@ -1589,16 +1590,16 @@ export default function DeepSeekScreen() {
           <Text style={styles.stateTitle}>无法使用 AI 智能体</Text>
           <Text style={styles.stateDesc}>{phaseError}</Text>
           <View style={styles.stateActions}>
-            <Pressable onPress={() => void bootstrap()} style={styles.primaryButton}>
+            <PressableScale onPress={() => void bootstrap()} style={styles.primaryButton}>
               <RefreshCw size={16} color="#ffffff" />
               <Text style={styles.primaryButtonText}>重试</Text>
-            </Pressable>
-            <Pressable
+            </PressableScale>
+            <PressableScale
               onPress={() => router.push('/hbeu-login')}
               style={styles.secondaryButton}
             >
               <Text style={styles.secondaryButtonText}>去登录统一身份认证</Text>
-            </Pressable>
+            </PressableScale>
           </View>
         </View>
       )
@@ -1707,11 +1708,7 @@ function createStyles(colors: ThemeColors, mode: 'light' | 'dark') {
       justifyContent: 'center',
       backgroundColor: ACCENT,
       overflow: 'hidden',
-      shadowColor: '#1E1B4B',
-      shadowOpacity: 0.18,
-      shadowRadius: 12,
-      shadowOffset: { width: 0, height: 6 },
-      elevation: 4,
+      boxShadow: '0px 6px 12px rgba(30,27,75,0.18)',
     },
     welcomeTitle: { marginTop: 12, color: colors.text, fontSize: 19, fontWeight: '800' },
     welcomeMode: { marginTop: 3, color: colors.muted, fontSize: 11 },
@@ -1871,6 +1868,7 @@ function createStyles(colors: ThemeColors, mode: 'light' | 'dark') {
       backgroundColor: colors.surfaceAlt,
       color: colors.text,
       fontSize: 14,
+      fontFamily: 'sans-serif',
       lineHeight: 20,
     },
     sendButton: {
@@ -2025,6 +2023,7 @@ function createStyles(colors: ThemeColors, mode: 'light' | 'dark') {
       backgroundColor: colors.surfaceAlt,
       color: colors.text,
       fontSize: 13,
+      fontFamily: 'sans-serif',
     },
     optionWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
     optionChip: {

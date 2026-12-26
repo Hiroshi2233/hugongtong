@@ -1,10 +1,10 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
+import { PressableScale } from '../components/PressableScale'
 import { router, useLocalSearchParams } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { CameraView, useCameraPermissions } from 'expo-camera'
 import { ChevronLeft, Flashlight, FlashlightOff, Keyboard, ScanLine } from 'lucide-react-native'
 import {
-  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -58,7 +58,7 @@ export default function ScanScreen() {
             <Text style={styles.permissionText}>
               扫码绑定水表、饮水机、充电桩需要使用相机。照片仅用于本地识别，不会上传。
             </Text>
-            <Pressable
+            <PressableScale
               onPress={() => {
                 setError(null)
                 void requestPermission().then((res) => {
@@ -68,17 +68,17 @@ export default function ScanScreen() {
               style={styles.permissionButton}
             >
               <Text style={styles.permissionButtonText}>允许使用相机</Text>
-            </Pressable>
+            </PressableScale>
           </View>
         )}
 
         <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
-          <Pressable onPress={() => router.back()} style={styles.circleButton} hitSlop={8}>
+          <PressableScale onPress={() => router.back()} style={styles.circleButton} hitSlop={8}>
             <ChevronLeft size={22} color="#fff" />
-          </Pressable>
+          </PressableScale>
           <Text style={styles.title}>{title}</Text>
           {permission?.granted ? (
-            <Pressable
+            <PressableScale
               onPress={() => setTorch((v) => !v)}
               style={styles.circleButton}
               hitSlop={8}
@@ -88,7 +88,7 @@ export default function ScanScreen() {
               ) : (
                 <Flashlight size={18} color="#fff" />
               )}
-            </Pressable>
+            </PressableScale>
           ) : (
             <View style={{ width: 38 }} />
           )}
@@ -119,18 +119,18 @@ export default function ScanScreen() {
                 autoCorrect={false}
                 style={styles.manualInput}
               />
-              <Pressable onPress={() => finish(manual)} style={styles.manualButton}>
+              <PressableScale onPress={() => finish(manual)} style={styles.manualButton}>
                 <Text style={styles.manualButtonText}>确定</Text>
-              </Pressable>
+              </PressableScale>
             </View>
           ) : (
-            <Pressable
+            <PressableScale
               onPress={() => setShowManual(true)}
               style={styles.manualToggle}
             >
               <Keyboard size={15} color="#fff" />
               <Text style={styles.manualToggleText}>无法扫码？手动输入</Text>
-            </Pressable>
+            </PressableScale>
           )}
         </View>
       </View>
@@ -192,6 +192,7 @@ function createStyles(colors: ThemeColors) {
       marginTop: 20,
       color: 'rgba(255,255,255,0.86)',
       fontSize: 12,
+      fontFamily: 'sans-serif-medium',
       fontWeight: '600',
       textAlign: 'center',
       paddingHorizontal: 30,
@@ -223,6 +224,7 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: 13,
       color: '#fff',
       fontSize: 12,
+      fontFamily: 'sans-serif',
       backgroundColor: 'rgba(255,255,255,0.14)',
     },
     manualButton: {
@@ -237,6 +239,7 @@ function createStyles(colors: ThemeColors) {
     errorText: {
       color: '#fecaca',
       fontSize: 10.5,
+      fontFamily: 'sans-serif',
       textAlign: 'center',
       marginBottom: 8,
     },
@@ -250,12 +253,14 @@ function createStyles(colors: ThemeColors) {
       marginTop: 14,
       color: '#fff',
       fontSize: 17,
+      fontFamily: 'serif',
       fontWeight: '800',
     },
     permissionText: {
       marginTop: 8,
       color: 'rgba(255,255,255,0.72)',
       fontSize: 11.5,
+      fontFamily: 'sans-serif',
       lineHeight: 18,
       textAlign: 'center',
     },

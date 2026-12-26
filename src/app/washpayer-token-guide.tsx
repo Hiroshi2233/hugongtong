@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { PressableScale } from '../components/PressableScale'
 import { router } from 'expo-router'
 import * as Clipboard from 'expo-clipboard'
 import { LinearGradient } from 'expo-linear-gradient'
@@ -19,7 +20,6 @@ import {
 import {
   Image,
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -224,7 +224,7 @@ export default function WashpayerTokenGuideScreen() {
   }
 
   const goPasteToken = () => {
-    router.replace({ pathname: '/(tabs)/charge', params: { openLogin: '1' } })
+    router.replace({ pathname: '/(tabs)/life', params: { segment: 'charge', openLogin: '1' } })
   }
 
   return (
@@ -245,9 +245,9 @@ export default function WashpayerTokenGuideScreen() {
           style={[styles.hero, { paddingTop: insets.top + 8 }]}
         >
           <View style={styles.heroTop}>
-            <Pressable onPress={() => router.back()} style={styles.backBtn} hitSlop={8}>
+            <PressableScale onPress={() => router.back()} style={styles.backBtn} hitSlop={8}>
               <ChevronLeft size={20} color="#fff" />
-            </Pressable>
+            </PressableScale>
             <Text style={styles.heroTopTitle}>小白图文教程</Text>
             <View style={{ width: 34 }} />
           </View>
@@ -329,7 +329,7 @@ export default function WashpayerTokenGuideScreen() {
             <Text style={styles.quickText}>
               点一下按钮，把完整指令复制到剪贴板；第 3 步在电脑 AI 的「本地工作模式 / 工作区」输入框里粘贴（Ctrl + V）并发送，不要在普通对话里发送。
             </Text>
-            <Pressable
+            <PressableScale
               onPress={() => void copyPrompt()}
               style={[styles.quickBtn, copied && styles.quickBtnDone]}
             >
@@ -337,7 +337,7 @@ export default function WashpayerTokenGuideScreen() {
               <Text style={styles.quickBtnText}>
                 {copied ? '已复制，去电脑上粘贴给 AI' : '复制给 AI 的指令'}
               </Text>
-            </Pressable>
+            </PressableScale>
           </View>
 
           <View style={styles.stepsHead}>
@@ -374,7 +374,7 @@ export default function WashpayerTokenGuideScreen() {
                   <Text style={styles.urlText} selectable>
                     {step.url}
                   </Text>
-                  <Pressable
+                  <PressableScale
                     onPress={() => void copyPageUrl(step.url!)}
                     style={[styles.urlCopyBtn, copiedUrl && styles.quickBtnDone]}
                   >
@@ -382,10 +382,10 @@ export default function WashpayerTokenGuideScreen() {
                     <Text style={styles.urlCopyText}>
                       {copiedUrl ? '已复制网址' : '复制网址'}
                     </Text>
-                  </Pressable>
+                  </PressableScale>
                 </View>
               ) : null}
-              <Pressable
+              <PressableScale
                 onPress={() => setZoom({ src: step.image, title: `步骤 ${step.no} · ${step.title}` })}
                 style={styles.imageWrap}
               >
@@ -395,7 +395,7 @@ export default function WashpayerTokenGuideScreen() {
                 <View style={styles.zoomHint}>
                   <Text style={styles.zoomHintText}>示意图 · 点击放大</Text>
                 </View>
-              </Pressable>
+              </PressableScale>
             </View>
           ))}
 
@@ -425,14 +425,14 @@ export default function WashpayerTokenGuideScreen() {
       </ScrollView>
 
       <View style={[styles.bottomBar, { paddingBottom: insets.bottom + 10 }]}>
-        <Pressable onPress={() => void copyPrompt()} style={styles.bottomCopy}>
+        <PressableScale onPress={() => void copyPrompt()} style={styles.bottomCopy}>
           {copied ? <Check size={15} color="#059669" /> : <Copy size={15} color="#059669" />}
           <Text style={styles.bottomCopyText}>{copied ? '已复制指令' : '复制给 AI 的指令'}</Text>
-        </Pressable>
-        <Pressable onPress={goPasteToken} style={styles.bottomGo}>
+        </PressableScale>
+        <PressableScale onPress={goPasteToken} style={styles.bottomGo}>
           <KeyRound size={15} color="#fff" />
           <Text style={styles.bottomGoText}>我已拿到令牌，去粘贴</Text>
-        </Pressable>
+        </PressableScale>
       </View>
 
       <Modal
@@ -442,7 +442,7 @@ export default function WashpayerTokenGuideScreen() {
         statusBarTranslucent
         onRequestClose={() => setZoom(null)}
       >
-        <Pressable style={styles.zoomBackdrop} onPress={() => setZoom(null)}>
+        <PressableScale style={styles.zoomBackdrop} onPress={() => setZoom(null)}>
           {zoom ? (
             <View style={styles.zoomBox}>
               <Image source={zoom.src} style={styles.zoomImage} resizeMode="contain" />
@@ -450,7 +450,7 @@ export default function WashpayerTokenGuideScreen() {
           ) : null}
           <Text style={styles.zoomTitle}>{zoom?.title}</Text>
           <Text style={styles.zoomClose}>点击任意处关闭</Text>
-        </Pressable>
+        </PressableScale>
       </Modal>
     </View>
   )
@@ -491,6 +491,7 @@ function createStyles(colors: ThemeColors) {
       marginTop: 10,
       color: '#fff',
       fontSize: 21,
+      fontFamily: 'serif',
       fontWeight: '800',
       lineHeight: 30,
       letterSpacing: 0.2,
@@ -499,6 +500,7 @@ function createStyles(colors: ThemeColors) {
       marginTop: 8,
       color: 'rgba(255,255,255,0.86)',
       fontSize: 10.5,
+      fontFamily: 'sans-serif-medium',
       lineHeight: 17,
     },
     heroPills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 },
@@ -610,6 +612,7 @@ function createStyles(colors: ThemeColors) {
       marginTop: 9,
       color: colors.text,
       fontSize: 11,
+      fontFamily: 'sans-serif',
       fontWeight: '700',
       lineHeight: 17,
     },
@@ -646,6 +649,7 @@ function createStyles(colors: ThemeColors) {
       marginTop: 5,
       color: colors.green,
       fontSize: 10.5,
+      fontFamily: 'sans-serif',
       fontWeight: '700',
       lineHeight: 16,
     },
@@ -750,6 +754,7 @@ function createStyles(colors: ThemeColors) {
       marginTop: 16,
       color: '#fff',
       fontSize: 12.5,
+      fontFamily: 'serif',
       fontWeight: '700',
       textAlign: 'center',
     },

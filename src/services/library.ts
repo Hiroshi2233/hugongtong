@@ -18,7 +18,7 @@ import type { ServiceApp } from './apps'
 export const LIBRARY_LOGIN_KEY = 'hgt.library.login.v1'
 
 export const LIBRARY_LOGIN_URL =
-  'http://authserver.hbeu.edu.cn/authserver/login?service=http%3A%2F%2Flsp-s.chaoxing.com%2Flogin_auth%2Fcas%2Fhbgcxy%2Findex'
+  'https://authserver.hbeu.edu.cn/authserver/login?service=http%3A%2F%2Flsp-s.chaoxing.com%2Flogin_auth%2Fcas%2Fhbgcxy%2Findex'
 
 export const LIBRARY_LIBSP_BRIDGE_URL =
   'https://v1.chaoxing.com/mobileSet/redirectUrlMobile?mAppId=11616102&fid=25361'

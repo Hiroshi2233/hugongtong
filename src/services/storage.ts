@@ -1,5 +1,7 @@
 import * as SecureStore from 'expo-secure-store'
 
+export const LOGIN_SKIPPED_KEY = 'hgt.login.skipped.v1'
+
 export async function loadJson<T>(key: string): Promise<T | null> {
   try {
     const raw = await SecureStore.getItemAsync(key)

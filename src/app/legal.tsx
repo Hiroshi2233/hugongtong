@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { PressableScale } from '../components/PressableScale'
 import { router, useLocalSearchParams } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import {
@@ -9,7 +10,6 @@ import {
   ShieldCheck,
 } from 'lucide-react-native'
 import {
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -59,7 +59,7 @@ export default function LegalScreen() {
           },
         ]}
       >
-        <Pressable
+        <PressableScale
           onPress={() => {
             if (router.canGoBack()) router.back()
             else router.replace('/(tabs)/profile')
@@ -68,7 +68,7 @@ export default function LegalScreen() {
           style={styles.backBtn}
         >
           <ArrowLeft size={20} color={colors.text} />
-        </Pressable>
+        </PressableScale>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={styles.headerTitle}>协议与隐私</Text>
           <Text style={styles.headerSub}>
@@ -82,7 +82,7 @@ export default function LegalScreen() {
           const Icon = DOC_ICONS[item.id]
           const active = item.id === activeDoc
           return (
-            <Pressable
+            <PressableScale
               key={item.id}
               onPress={() => setActiveDoc(item.id)}
               style={[styles.tab, active && styles.tabActive]}
@@ -91,7 +91,7 @@ export default function LegalScreen() {
               <Text style={[styles.tabText, active && styles.tabTextActive]}>
                 {item.label}
               </Text>
-            </Pressable>
+            </PressableScale>
           )
         })}
       </View>
@@ -191,6 +191,7 @@ function createStyles(colors: ThemeColors) {
     preamble: {
       color: colors.text,
       fontSize: 11.5,
+      fontFamily: 'sans-serif',
       lineHeight: 20,
       fontWeight: '700',
       paddingBottom: 4,
@@ -199,6 +200,7 @@ function createStyles(colors: ThemeColors) {
     sectionTitle: {
       color: colors.text,
       fontSize: 12.5,
+      fontFamily: 'serif',
       fontWeight: '800',
       lineHeight: 19,
       marginBottom: 6,
@@ -206,6 +208,7 @@ function createStyles(colors: ThemeColors) {
     paragraph: {
       color: colors.muted,
       fontSize: 11,
+      fontFamily: 'sans-serif',
       lineHeight: 19.5,
       marginBottom: 7,
       textAlign: 'justify',

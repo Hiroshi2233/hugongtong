@@ -1,9 +1,9 @@
 import { useMemo } from 'react'
+import { PressableScale } from './PressableScale'
 import { router } from 'expo-router'
 import { ShieldCheck } from 'lucide-react-native'
 import {
   ActivityIndicator,
-  Pressable,
   StyleSheet,
   Text,
   View,
@@ -55,15 +55,15 @@ export function HbeuEhallForm() {
       <Text style={styles.ehallSyncText}>{syncText}</Text>
 
       {!ehallLogged ? (
-        <Pressable
+        <PressableScale
           onPress={() => router.push('/hbeu-login')}
           style={({ pressed }) => [styles.primaryButton, pressed && { opacity: 0.86 }]}
         >
           <Text style={styles.primaryText}>登录湖北工程学院办事大厅</Text>
-        </Pressable>
+        </PressableScale>
       ) : (
         <>
-          <Pressable
+          <PressableScale
             onPress={syncEhallTimetable}
             disabled={ehallSyncing}
             style={({ pressed }) => [
@@ -78,8 +78,8 @@ export function HbeuEhallForm() {
             <Text style={styles.primaryText}>
               {ehallSyncing ? '正在从教务系统同步课表…' : '立即同步课表'}
             </Text>
-          </Pressable>
-          <Pressable
+          </PressableScale>
+          <PressableScale
             onPress={() => router.push('/hbeu-login')}
             style={({ pressed }) => [
               styles.secondaryButton,
@@ -87,7 +87,7 @@ export function HbeuEhallForm() {
             ]}
           >
             <Text style={styles.secondaryText}>重新登录办事大厅</Text>
-          </Pressable>
+          </PressableScale>
         </>
       )}
 
@@ -118,6 +118,7 @@ function createStyles(colors: ThemeColors) {
     errorText: {
       color: colors.red,
       fontSize: 10.5,
+      fontFamily: 'sans-serif',
       lineHeight: 16,
     },
     primaryButton: {
@@ -136,6 +137,7 @@ function createStyles(colors: ThemeColors) {
     primaryText: {
       color: colors.onAccent,
       fontSize: 14,
+      fontFamily: 'sans-serif',
       fontWeight: '700',
     },
     secondaryButton: {
@@ -149,6 +151,7 @@ function createStyles(colors: ThemeColors) {
     secondaryText: {
       color: colors.indigo,
       fontSize: 13,
+      fontFamily: 'sans-serif',
       fontWeight: '700',
     },
     privacyRow: {
@@ -162,6 +165,7 @@ function createStyles(colors: ThemeColors) {
       flex: 1,
       color: colors.subtle,
       fontSize: 9,
+      fontFamily: 'sans-serif',
       lineHeight: 15,
     },
     ehallStatusRow: {
@@ -177,18 +181,21 @@ function createStyles(colors: ThemeColors) {
     ehallStatusTitle: {
       color: colors.text,
       fontSize: 12.5,
+      fontFamily: 'serif',
       fontWeight: '700',
     },
     ehallStatusText: {
       marginTop: 8,
       color: colors.muted,
       fontSize: 10,
+      fontFamily: 'sans-serif',
       lineHeight: 16,
     },
     ehallSyncText: {
       marginTop: 9,
       color: colors.subtle,
       fontSize: 9.5,
+      fontFamily: 'sans-serif',
       lineHeight: 15,
     },
   })

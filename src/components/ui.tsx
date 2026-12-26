@@ -10,7 +10,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  useWindowDimensions,
   View,
   type StyleProp,
   type ViewStyle,
@@ -20,11 +19,14 @@ import Animated, {
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTheme } from '../state/ThemeProvider'
-import type { ThemeColors } from '../theme'
+import type { ThemeColors, ThemeMode } from '../theme'
+import { PAPER_BODY_FONT, PAPER_LABEL_FONT, PAPER_SERIF_FONT } from '../theme/paper'
+import { PressableScale } from './PressableScale'
 
 export type Tone = 'green' | 'amber' | 'red' | 'blue' | 'indigo' | 'grey'
 
@@ -45,16 +47,14 @@ function toneColors(colors: ThemeColors, tone: Tone): { fg: string; bg: string }
   }
 }
 
-function createStyles(colors: ThemeColors) {
+function createStyles(colors: ThemeColors, mode: ThemeMode) {
   return StyleSheet.create({
     card: {
       borderRadius: 20,
       backgroundColor: colors.surface,
-      shadowColor: colors.shadow,
-      shadowOpacity: 0.06,
-      shadowRadius: 18,
-      shadowOffset: { width: 0, height: 8 },
-      elevation: 2,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.line,
+      boxShadow: `0px 7px 16px rgba(46,36,22,${mode === 'dark' ? 0.14 : 0.05})`,
     },
     sectionHeader: {
       flexDirection: 'row',
@@ -62,19 +62,23 @@ function createStyles(colors: ThemeColors) {
       justifyContent: 'space-between',
       marginTop: 18,
       marginBottom: 8,
-      marginLeft: 6,
+      marginLeft: 2,
       marginRight: 2,
+      gap: 12,
     },
     sectionTitle: {
-      color: colors.muted,
-      fontSize: 11,
+      color: colors.text,
+      fontFamily: PAPER_SERIF_FONT,
+      fontSize: 18,
+      lineHeight: 23,
       fontWeight: '700',
-      letterSpacing: 0.2,
+      letterSpacing: -0.1,
     },
     sectionAction: {
       color: colors.indigo,
-      fontSize: 10.5,
-      fontWeight: '700',
+      fontFamily: PAPER_LABEL_FONT,
+      fontSize: 11.5,
+      fontWeight: '600',
     },
     pill: {
       flexDirection: 'row',
@@ -84,55 +88,59 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: 8,
       paddingVertical: 4,
       borderRadius: 999,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.line,
     },
     pillText: {
-      fontSize: 9,
+      fontFamily: PAPER_LABEL_FONT,
+      fontSize: 10,
       fontWeight: '700',
     },
     segmented: {
       flexDirection: 'row',
-      padding: 4,
-      borderRadius: 16,
-      backgroundColor: colors.surfaceAlt,
-      gap: 4,
+      padding: 3,
+      borderRadius: 22,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.line,
       position: 'relative',
+      overflow: 'hidden',
+      boxShadow: `0px 6px 14px rgba(46,36,22,${mode === 'dark' ? 0.14 : 0.05})`,
     },
     segmentIndicator: {
       position: 'absolute',
       top: 4,
       bottom: 4,
       left: 4,
-      borderRadius: 12,
-      backgroundColor: colors.surface,
-      shadowColor: colors.shadow,
-      shadowOpacity: 0.12,
-      shadowRadius: 8,
-      shadowOffset: { width: 0, height: 3 },
-      elevation: 2,
+      borderRadius: 18,
+      backgroundColor: mode === 'dark' ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.64)',
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+      boxShadow: '0px 3px 8px rgba(46,36,22,0.10)',
     },
     segment: {
       flex: 1,
       height: 38,
-      borderRadius: 12,
+      borderRadius: 19,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
       gap: 5,
       zIndex: 1,
     },
-    segmentActive: {},
     segmentText: {
       color: colors.muted,
-      fontSize: 11.5,
+      fontFamily: PAPER_LABEL_FONT,
+      fontSize: 12.5,
       fontWeight: '600',
     },
     segmentTextActive: {
       color: colors.indigo,
-      fontWeight: '800',
+      fontWeight: '700',
     },
     button: {
       height: 46,
-      borderRadius: 14,
+      borderRadius: 16,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
@@ -140,7 +148,8 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: 16,
     },
     buttonText: {
-      fontSize: 13,
+      fontFamily: PAPER_LABEL_FONT,
+      fontSize: 13.5,
       fontWeight: '700',
     },
     sheetOverlay: {
@@ -149,24 +158,22 @@ function createStyles(colors: ThemeColors) {
     },
     sheetCard: {
       maxHeight: '88%',
-      marginHorizontal: 8,
-      marginBottom: 8,
+      marginHorizontal: 10,
+      marginBottom: 10,
       borderTopLeftRadius: 28,
       borderTopRightRadius: 28,
       borderBottomLeftRadius: 24,
       borderBottomRightRadius: 24,
       backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.line,
       paddingHorizontal: 18,
       paddingTop: 10,
-      shadowColor: colors.shadow,
-      shadowOpacity: 0.25,
-      shadowRadius: 24,
-      shadowOffset: { width: 0, height: 10 },
-      elevation: 18,
+      boxShadow: '0px 12px 26px rgba(46,36,22,0.22)',
     },
     sheetHandle: {
       alignSelf: 'center',
-      width: 42,
+      width: 40,
       height: 4,
       borderRadius: 2,
       backgroundColor: colors.line,
@@ -185,17 +192,21 @@ function createStyles(colors: ThemeColors) {
       width: 4,
       height: 34,
       borderRadius: 2,
+      opacity: 0.9,
     },
     sheetTitle: {
       color: colors.text,
-      fontSize: 18,
-      fontWeight: '800',
+      fontFamily: PAPER_SERIF_FONT,
+      fontSize: 20,
+      lineHeight: 25,
+      fontWeight: '700',
     },
     sheetSub: {
       marginTop: 3,
       color: colors.muted,
-      fontSize: 10.5,
-      lineHeight: 15,
+      fontFamily: PAPER_BODY_FONT,
+      fontSize: 11.5,
+      lineHeight: 16,
     },
     sheetClose: {
       width: 34,
@@ -204,19 +215,24 @@ function createStyles(colors: ThemeColors) {
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: colors.surfaceAlt,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.line,
     },
     errorBox: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
       padding: 11,
-      borderRadius: 12,
+      borderRadius: 14,
       backgroundColor: colors.redSoft,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.red + '33',
     },
     errorText: {
       flex: 1,
       color: colors.red,
-      fontSize: 10.5,
+      fontFamily: PAPER_BODY_FONT,
+      fontSize: 11.5,
       lineHeight: 16,
     },
     infoRow: {
@@ -230,12 +246,14 @@ function createStyles(colors: ThemeColors) {
     infoLabel: {
       flex: 1,
       color: colors.muted,
-      fontSize: 11,
+      fontFamily: PAPER_BODY_FONT,
+      fontSize: 12,
     },
     infoValue: {
       color: colors.text,
-      fontSize: 11.5,
-      fontWeight: '700',
+      fontFamily: PAPER_LABEL_FONT,
+      fontSize: 12.5,
+      fontWeight: '600',
       maxWidth: '62%',
       textAlign: 'right',
     },
@@ -243,8 +261,8 @@ function createStyles(colors: ThemeColors) {
 }
 
 function useUiStyles() {
-  const { colors } = useTheme()
-  return useMemo(() => createStyles(colors), [colors])
+  const { colors, mode } = useTheme()
+  return useMemo(() => createStyles(colors, mode), [colors, mode])
 }
 
 export function Card({
@@ -257,9 +275,7 @@ export function Card({
   padded?: boolean
 }) {
   const styles = useUiStyles()
-  return (
-    <View style={[styles.card, padded && { padding: 15 }, style]}>{children}</View>
-  )
+  return <View style={[styles.card, padded && { padding: 15 }, style]}>{children}</View>
 }
 
 export function SectionHeader({
@@ -276,9 +292,9 @@ export function SectionHeader({
     <View style={styles.sectionHeader}>
       <Text style={styles.sectionTitle}>{title}</Text>
       {action ? (
-        <Pressable onPress={onAction} hitSlop={8}>
+        <PressableScale scaleTo={0.94} onPress={onAction} hitSlop={8}>
           <Text style={styles.sectionAction}>{action}</Text>
-        </Pressable>
+        </PressableScale>
       ) : null}
     </View>
   )
@@ -298,9 +314,7 @@ export function StatusPill({
   const { fg, bg } = toneColors(colors, tone)
   return (
     <View style={[styles.pill, { backgroundColor: bg }]}>
-      {dot ? (
-        <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: fg }} />
-      ) : null}
+      {dot ? <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: fg }} /> : null}
       <Text style={[styles.pillText, { color: fg }]}>{label}</Text>
     </View>
   )
@@ -315,18 +329,18 @@ export function Segmented<T extends string>({
   value: T
   onChange: (value: T) => void
 }) {
-  const { colors } = useTheme()
+  const { colors, motion } = useTheme()
   const styles = useUiStyles()
   const [width, setWidth] = useState(0)
   const count = options.length
   const index = Math.max(0, options.findIndex((item) => item.value === value))
   const gap = 4
-  const segWidth = count > 0 && width > 0 ? (width - 8 - (count - 1) * gap) / count : 0
+  const segWidth = count > 0 && width > 0 ? (width - 6 - (count - 1) * gap) / count : 0
   const progress = useSharedValue(index)
 
   useEffect(() => {
-    progress.value = withTiming(index, { duration: 230, easing: Easing.out(Easing.cubic) })
-  }, [index, progress])
+    progress.value = withSpring(index, motion.springSnappy)
+  }, [index, motion.springSnappy, progress])
 
   const indicatorStyle = useAnimatedStyle(() => ({
     width: segWidth,
@@ -334,28 +348,24 @@ export function Segmented<T extends string>({
   }))
 
   return (
-    <View
-      style={styles.segmented}
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-    >
+    <View style={styles.segmented} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       {segWidth > 0 ? (
         <Animated.View pointerEvents="none" style={[styles.segmentIndicator, indicatorStyle]} />
       ) : null}
       {options.map(({ value: key, label, icon: Icon }) => {
         const active = key === value
         return (
-          <Pressable
+          <PressableScale
             key={key}
-            onPress={() => onChange(key)}
-            style={[styles.segment, active && styles.segmentActive]}
+            scaleTo={0.96}
+            onPress={() => {
+              if (!active) onChange(key)
+            }}
+            style={styles.segment}
           >
-            {Icon ? (
-              <Icon size={14} color={active ? colors.indigo : colors.muted} />
-            ) : null}
-            <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
-              {label}
-            </Text>
-          </Pressable>
+            {Icon ? <Icon size={14} color={active ? colors.indigo : colors.muted} /> : null}
+            <Text style={[styles.segmentText, active && styles.segmentTextActive]}>{label}</Text>
+          </PressableScale>
         )
       })}
     </View>
@@ -401,14 +411,14 @@ export function ActionButton({
     borderWidth = 1
   }
   return (
-    <Pressable
+    <PressableScale
+      scaleTo={0.96}
       onPress={onPress}
       disabled={blocked}
-      style={({ pressed }) => [
+      style={[
         styles.button,
         { backgroundColor: bg, borderColor, borderWidth },
         blocked && { opacity: 0.45 },
-        pressed && !blocked && { opacity: 0.82 },
         style,
       ]}
     >
@@ -418,7 +428,7 @@ export function ActionButton({
         <Icon size={16} color={fg} />
       ) : null}
       <Text style={[styles.buttonText, { color: fg }]}>{label}</Text>
-    </Pressable>
+    </PressableScale>
   )
 }
 
@@ -439,15 +449,14 @@ export function Sheet({
   scroll?: boolean
   accentColor?: string
 }) {
-  const { colors } = useTheme()
+  const { colors, motion } = useTheme()
   const styles = useUiStyles()
   const insets = useSafeAreaInsets()
-  const { height: windowHeight } = useWindowDimensions()
   const accent = accentColor ?? colors.indigo
   const [mounted, setMounted] = useState(visible)
   const mountedRef = useRef(visible)
   const opacity = useSharedValue(0)
-  const translateY = useSharedValue(windowHeight)
+  const translateY = useSharedValue(48)
 
   useEffect(() => {
     if (visible) {
@@ -455,26 +464,23 @@ export function Sheet({
         mountedRef.current = true
         setMounted(true)
         opacity.value = 0
-        translateY.value = windowHeight
+        translateY.value = 48
         opacity.value = withTiming(1, {
-          duration: 220,
-          easing: Easing.out(Easing.quad),
+          duration: motion.duration.base,
+          easing: Easing.out(Easing.cubic),
         })
-        translateY.value = withTiming(0, {
-          duration: 340,
-          easing: Easing.bezier(0.16, 1, 0.3, 1),
-        })
+        translateY.value = withSpring(0, motion.springSoft)
       }, 0)
       return () => clearTimeout(timer)
     }
     if (!mountedRef.current) return undefined
     opacity.value = withTiming(0, {
-      duration: 200,
+      duration: motion.close,
       easing: Easing.in(Easing.quad),
     })
     translateY.value = withTiming(
-      windowHeight,
-      { duration: 240, easing: Easing.in(Easing.cubic) },
+      48,
+      { duration: motion.close, easing: Easing.in(Easing.cubic) },
       (finished) => {
         if (finished) {
           mountedRef.current = false
@@ -483,12 +489,11 @@ export function Sheet({
       },
     )
     return undefined
-  }, [visible, windowHeight, opacity, translateY])
+  }, [visible, opacity, translateY, motion])
 
-  const backdropStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-  }))
+  const backdropStyle = useAnimatedStyle(() => ({ opacity: opacity.value }))
   const cardStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
     transform: [{ translateY: translateY.value }],
   }))
 
@@ -510,11 +515,7 @@ export function Sheet({
       >
         <Animated.View
           pointerEvents="none"
-          style={[
-            StyleSheet.absoluteFill,
-            { backgroundColor: colors.overlay },
-            backdropStyle,
-          ]}
+          style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlay }, backdropStyle]}
         />
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <Animated.View
@@ -532,9 +533,14 @@ export function Sheet({
               <Text style={styles.sheetTitle}>{title}</Text>
               {subtitle ? <Text style={styles.sheetSub}>{subtitle}</Text> : null}
             </View>
-            <Pressable onPress={onClose} style={styles.sheetClose} hitSlop={8}>
+            <PressableScale
+              scaleTo={0.88}
+              onPress={onClose}
+              style={styles.sheetClose}
+              accessibilityLabel="关闭"
+            >
               <X size={16} color={colors.muted} />
-            </Pressable>
+            </PressableScale>
           </View>
           {scroll ? (
             <ScrollView
@@ -604,25 +610,36 @@ export function EmptyHint({
     <View style={{ alignItems: 'center', paddingVertical: 22, paddingHorizontal: 16 }}>
       <View
         style={{
-          width: 42,
-          height: 42,
-          borderRadius: 14,
+          width: 44,
+          height: 44,
+          borderRadius: 15,
           alignItems: 'center',
           justifyContent: 'center',
           backgroundColor: colors.surfaceAlt,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: colors.line,
         }}
       >
         <Icon size={19} color={colors.subtle} />
       </View>
-      <Text style={{ marginTop: 9, color: colors.text, fontSize: 12, fontWeight: '700' }}>
+      <Text
+        style={{
+          marginTop: 9,
+          color: colors.text,
+          fontFamily: PAPER_SERIF_FONT,
+          fontSize: 15,
+          fontWeight: '700',
+        }}
+      >
         {title}
       </Text>
       <Text
         style={{
           marginTop: 4,
-          color: colors.subtle,
-          fontSize: 10,
-          lineHeight: 15,
+          color: colors.muted,
+          fontFamily: PAPER_BODY_FONT,
+          fontSize: 11,
+          lineHeight: 16,
           textAlign: 'center',
         }}
       >

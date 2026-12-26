@@ -1,76 +1,65 @@
+import { useMemo } from 'react'
+import { Easing, View } from 'react-native'
 import { Tabs } from 'expo-router'
-import {
-  CalendarDays,
-  Droplets,
-  LayoutGrid,
-  UserRound,
-  Zap,
-} from 'lucide-react-native'
-import { useTheme } from '../../state/ThemeProvider'
+import { Extrapolation } from 'react-native-reanimated'
+import { CapsuleTabBar } from '../../components/CapsuleTabBar'
+import { TabBlurRegistryContext, createTabBlurRegistry } from '../../components/TabBlurTarget'
 
 export default function TabsLayout() {
-  const { colors } = useTheme()
-
+  // 底栏透视玻璃：把每个 tab 的页面内容包进 BlurTargetView，登记后给底栏按当前 tab 名取用
+  const blurRegistry = useMemo(() => createTabBlurRegistry(), [])
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: colors.indigo,
-        tabBarInactiveTintColor: colors.subtle,
-        tabBarLabelStyle: { fontSize: 10, fontWeight: '700' },
-        tabBarStyle: {
-          height: 64,
-          paddingTop: 6,
-          borderTopColor: colors.line,
-          backgroundColor: colors.surface,
-        },
-      }}
-    >
-      <Tabs.Screen
-        name="timetable"
-        options={{
-          title: '课表',
-          tabBarIcon: ({ color, size }) => (
-            <CalendarDays size={size} color={color} strokeWidth={2.1} />
-          ),
+    <TabBlurRegistryContext.Provider value={blurRegistry}>
+    <View style={{ flex: 1, backgroundColor: 'transparent' }}>
+      <Tabs
+        screenOptions={{
+          headerShown: false,
+          lazy: true,
+          freezeOnBlur: true,
+          animation: 'shift',
+          sceneStyle: { backgroundColor: 'transparent' },
+          transitionSpec: {
+            animation: 'timing',
+            config: {
+              duration: 175,
+              easing: Easing.out(Easing.cubic),
+            },
+          },
+          sceneStyleInterpolator: ({ current }) => ({
+            sceneStyle: {
+              opacity: current.progress.interpolate({
+                inputRange: [-1, 0, 1],
+                outputRange: [0, 1, 0],
+                extrapolate: Extrapolation.CLAMP,
+              }),
+              transform: [
+                {
+                  translateX: current.progress.interpolate({
+                    inputRange: [-1, 0, 1],
+                    outputRange: [-10, 0, 10],
+                    extrapolate: Extrapolation.CLAMP,
+                  }),
+                },
+              ],
+            },
+          }),
         }}
-      />
-      <Tabs.Screen
-        name="utility"
-        options={{
-          title: '水电',
-          tabBarIcon: ({ color, size }) => (
-            <Droplets size={size} color={color} strokeWidth={2.1} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="charge"
-        options={{
-          title: '充电',
-          tabBarIcon: ({ color, size }) => (
-            <Zap size={size} color={color} strokeWidth={2.1} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="services"
-        options={{
-          title: '服务大厅',
-          tabBarIcon: ({ color, size }) => (
-            <LayoutGrid size={size} color={color} strokeWidth={2.1} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="profile"
-        options={{
-          title: '我的',
-          tabBarIcon: ({ color, size }) => (
-            <UserRound size={size} color={color} strokeWidth={2.1} />
-          ),
-        }}
-      />
-    </Tabs>
+        tabBar={(props) => (
+          <CapsuleTabBar
+            state={props.state}
+            navigateToTab={props.navigateToTab}
+            insets={props.insets}
+          />
+        )}
+      >
+        <Tabs.Screen name="today" options={{ title: '今日' }} />
+        <Tabs.Screen name="life" options={{ title: '生活' }} />
+        <Tabs.Screen name="services" options={{ title: '服务' }} />
+        <Tabs.Screen name="profile" options={{ title: '我的' }} />
+        <Tabs.Screen name="utility" options={{ href: null }} />
+        <Tabs.Screen name="charge" options={{ href: null }} />
+      </Tabs>
+    </View>
+    </TabBlurRegistryContext.Provider>
   )
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { router } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import {
@@ -7,7 +7,6 @@ import {
   CloudDownload,
 } from 'lucide-react-native'
 import {
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -15,13 +14,15 @@ import {
   View,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useApp } from '../../state/AppProvider'
-import { useTheme } from '../../state/ThemeProvider'
-import { useUtility } from '../../state/UtilityProvider'
-import { WeatherIcon } from '../../components/WeatherIcon'
-import { CourseSheet } from '../../components/CourseSheet'
-import { precipLabel } from '../../services/weather'
-import type { ThemeColors } from '../../theme'
+import { useApp } from '../state/AppProvider'
+import { useTheme } from '../state/ThemeProvider'
+import { useUtility } from '../state/UtilityProvider'
+import { WeatherIcon } from '../components/WeatherIcon'
+import { PressableScale } from '../components/PressableScale'
+import { CourseSheet } from '../components/CourseSheet'
+import { precipLabel } from '../services/weather'
+import type { ThemeColors } from '../theme'
+import { PAPER_BODY_FONT, PAPER_LABEL_FONT, PAPER_SERIF_FONT } from '../theme/paper'
 import {
   isoDate,
   monthDayRange,
@@ -29,10 +30,10 @@ import {
   weekNumberFor,
   weekdayCN,
   weekdayIndex,
-} from '../../utils/date'
-import { isActive } from '../../utils/course'
-import { buildPeriodTimes, findLiveAndNext, periodHour } from '../../utils/schedule'
-import type { SelectedSession } from '../../types'
+} from '../utils/date'
+import { isActive } from '../utils/course'
+import { buildPeriodTimes, findLiveAndNext, periodHour } from '../utils/schedule'
+import type { SelectedSession } from '../types'
 
 const TIME_WIDTH = 30
 const ROW_HEIGHT = 58
@@ -74,7 +75,7 @@ function layoutCourseText(
   return { fontSize, lineHeight, spare }
 }
 
-export default function TimetableScreen() {
+function TimetableScreen() {
   const {
     courses,
     schedule,
@@ -139,6 +140,12 @@ export default function TimetableScreen() {
     [dateColumns],
   )
   const todayIso = isoDate(now)
+  const todayStamp = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const dayOffset = (date: Date) =>
+    Math.round(
+      (new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() - todayStamp) /
+        86400000,
+    )
   const innerWidth = width - 16
   const cellWidth = (innerWidth - TIME_WIDTH) / 7
   const weekSessions = useMemo(
@@ -176,51 +183,61 @@ export default function TimetableScreen() {
       : ''
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { backgroundColor: 'transparent', paddingBottom: Math.max(insets.bottom, 8) + 20 }]}>
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
-      <View style={[styles.weekBar, { paddingTop: insets.top + 10 }]}>
+      <View style={[styles.routeHeader, { paddingTop: insets.top + 6 }]}>
+        <PressableScale
+          scaleTo={0.86}
+          onPress={() => router.back()}
+          style={styles.routeBack}
+          accessibilityLabel="返回"
+        >
+          <ChevronLeft size={17} color={colors.text} />
+          <Text style={styles.routeBackText}>返回</Text>
+        </PressableScale>
+        <Text style={styles.routeTitle}>课表</Text>
+        <View style={{ width: 62 }} />
+      </View>
+      <View style={[styles.weekBar, { paddingTop: 2 }]}>
         <View style={styles.weekNavGroup}>
-          <Pressable
+          <PressableScale
             onPress={() => setWeek(Math.max(1, week - 1))}
             style={styles.navButton}
             hitSlop={8}
           >
             <ChevronLeft size={20} color={colors.text} />
-          </Pressable>
+          </PressableScale>
           <View style={styles.weekCenter}>
             <Text style={styles.weekTitle}>第 {week} 周</Text>
             <Text style={styles.weekSub}>{monthDayRange(dates)}</Text>
           </View>
-          <Pressable
+          <PressableScale
             onPress={() => setWeek(Math.min(maxWeek, week + 1))}
             style={styles.navButton}
             hitSlop={8}
           >
             <ChevronRight size={20} color={colors.text} />
-          </Pressable>
+          </PressableScale>
         </View>
 
         <View style={styles.rightGroup}>
           {week !== currentWeek ? (
-            <Pressable onPress={() => setWeek(currentWeek)} style={styles.todayPill} hitSlop={6}>
+            <PressableScale onPress={() => setWeek(currentWeek)} style={styles.todayPill} hitSlop={6}>
               <Text style={styles.todayPillText}>回到本周</Text>
-            </Pressable>
+            </PressableScale>
           ) : null}
-          <Pressable
+          <PressableScale
             onPress={() => router.push('/import')}
-            style={({ pressed }) => [
-              styles.importButton,
-              pressed && { opacity: 0.82 },
-            ]}
+            style={styles.importButton}
           >
             <CloudDownload size={14} color={colors.onAccent} />
             <Text style={styles.importButtonText}>导入</Text>
-          </Pressable>
+          </PressableScale>
         </View>
       </View>
 
       {ehallSyncError ? (
-        <Pressable
+        <PressableScale
           onPress={() => router.push('/hbeu-login')}
           style={styles.syncErrorBar}
         >
@@ -228,8 +245,9 @@ export default function TimetableScreen() {
             {ehallSyncError}
           </Text>
           <Text style={styles.syncErrorBarAction}>重新登录</Text>
-        </Pressable>
+        </PressableScale>
       ) : null}
+
 
       <View
         style={styles.cardArea}
@@ -254,7 +272,8 @@ export default function TimetableScreen() {
         <View style={styles.headerRow}>
           <View style={{ width: TIME_WIDTH }} />
           {dateColumns.map(({ date }) => {
-            const day = weather.getDay(date)
+            const offset = dayOffset(date)
+            const day = offset >= 0 && offset <= 2 ? weather.getDay(date) : null
             const isToday = isoDate(date) === todayIso
             return (
               <View key={date.toISOString()} style={[styles.dayHeader, { width: cellWidth }]}>
@@ -270,16 +289,14 @@ export default function TimetableScreen() {
                 >
                   {date.getDate()}
                 </Text>
-                <View style={styles.dayWeather}>
-                  {day ? (
-                    <>
-                      <View style={styles.dayWeatherIcon}>
-                        <WeatherIcon kind={day.kind} size={12} strokeWidth={2.3} />
-                      </View>
-                      <Text style={styles.dayTemp}>{day.high}°</Text>
-                    </>
-                  ) : null}
-                </View>
+                {day ? (
+                  <View style={styles.dayWeather}>
+                    <View style={styles.dayWeatherIcon}>
+                      <WeatherIcon kind={day.kind} size={12} strokeWidth={2.3} />
+                    </View>
+                    <Text style={styles.dayTemp}>{day.high}°</Text>
+                  </View>
+                ) : null}
               </View>
             )
           })}
@@ -302,7 +319,7 @@ export default function TimetableScreen() {
                   : '课表会从办事大厅里的教务系统自动同步，也可以点击立即同步。'
                 : '请先登录湖北工程学院办事大厅，登录后自动同步课表。'}
             </Text>
-            <Pressable
+            <PressableScale
               onPress={() => {
                 if (!ehallLogged) {
                   router.push('/hbeu-login')
@@ -319,7 +336,7 @@ export default function TimetableScreen() {
                     : '立即同步'
                   : '去登录办事大厅'}
               </Text>
-            </Pressable>
+            </PressableScale>
           </View>
         ) : visiblePeriods === 0 ? (
           <View style={styles.weekEmpty}>
@@ -344,6 +361,7 @@ export default function TimetableScreen() {
                         left: TIME_WIDTH + index * cellWidth,
                         width: cellWidth,
                         backgroundColor: isToday ? colors.todayTint : 'transparent',
+                        opacity: isToday ? 0.55 : 0,
                       },
                     ]}
                   />
@@ -383,9 +401,11 @@ export default function TimetableScreen() {
                   const isFocus =
                     focusKey === sessionKey && focusIso === isoDate(column.date)
                   const period = times[session.start - 1]
-                  const wx = period
-                    ? weather.getHour(column.date, periodHour(period))
-                    : null
+                  const isTodayColumn = isoDate(column.date) === todayIso
+                  const wx =
+                    period && isTodayColumn
+                      ? weather.getHour(column.date, periodHour(period))
+                      : null
                   const endPeriod = times[cappedEnd - 1]
                   let ended = false
                   if (endPeriod) {
@@ -410,7 +430,7 @@ export default function TimetableScreen() {
                   )
 
                   return (
-                    <Pressable
+                    <PressableScale
                       key={`${course.id}-${sessionIndex}`}
                       onPress={() =>
                         setSelected({ course, session, date: column.date })
@@ -501,7 +521,7 @@ export default function TimetableScreen() {
                           已结束
                         </Text>
                       )}
-                      </Pressable>
+                      </PressableScale>
                   )
                 }),
               )}
@@ -518,14 +538,47 @@ export default function TimetableScreen() {
 
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.background },
+  root: { flex: 1 },
+  routeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingBottom: 6,
+  },
+  routeBack: {
+    minWidth: 62,
+    height: 34,
+    paddingHorizontal: 9,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    backgroundColor: colors.surfaceAlt,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+  },
+  routeBackText: {
+    color: colors.text,
+    fontFamily: 'sans-serif-medium',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  routeTitle: {
+    color: colors.text,
+    fontFamily: 'serif',
+    fontSize: 22,
+    lineHeight: 27,
+    fontWeight: '700',
+  },
   weekBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    paddingHorizontal: 14,
-    paddingBottom: 10,
+    paddingHorizontal: 16,
+    paddingBottom: 8,
   },
   weekNavGroup: {
     flexDirection: 'row',
@@ -537,22 +590,28 @@ function createStyles(colors: ThemeColors) {
     alignItems: 'center',
   },
   navButton: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surfaceAlt,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
   },
   weekTitle: {
     color: colors.text,
-    fontSize: 20,
-    fontWeight: '800',
+    fontFamily: PAPER_SERIF_FONT,
+    fontSize: 21,
+    lineHeight: 26,
+    fontWeight: '700',
   },
   weekSub: {
     marginTop: 2,
     color: colors.muted,
+    fontFamily: PAPER_LABEL_FONT,
     fontSize: 10.5,
+    fontWeight: '600',
   },
   todayPill: {
     paddingHorizontal: 10,
@@ -565,7 +624,8 @@ function createStyles(colors: ThemeColors) {
   },
   todayPillText: {
     color: colors.indigo,
-    fontSize: 9.5,
+    fontFamily: PAPER_LABEL_FONT,
+    fontSize: 10.5,
     fontWeight: '700',
   },
   rightGroup: {
@@ -586,8 +646,9 @@ function createStyles(colors: ThemeColors) {
   },
   importButtonText: {
     color: colors.onAccent,
-    fontSize: 10.5,
-    fontWeight: '800',
+    fontFamily: PAPER_LABEL_FONT,
+    fontSize: 11,
+    fontWeight: '700',
   },
   syncErrorBar: {
     flexDirection: 'row',
@@ -604,11 +665,13 @@ function createStyles(colors: ThemeColors) {
     flex: 1,
     color: colors.red,
     fontSize: 9.5,
+    fontFamily: 'sans-serif',
     lineHeight: 14,
   },
   syncErrorBarAction: {
     color: colors.red,
     fontSize: 9.5,
+    fontFamily: 'sans-serif',
     fontWeight: '800',
   },
   cardArea: {
@@ -618,14 +681,12 @@ function createStyles(colors: ThemeColors) {
     paddingBottom: 8,
   },
   card: {
-    borderRadius: 18,
+    borderRadius: 20,
     backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
     overflow: 'hidden',
-    shadowColor: colors.shadow,
-    shadowOpacity: 0.06,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 3,
+    boxShadow: '0px 8px 18px rgba(0,0,0,0.06)',
   },
   headerRow: {
     flexDirection: 'row',
@@ -640,6 +701,7 @@ function createStyles(colors: ThemeColors) {
   },
   dayName: {
     color: colors.muted,
+    fontFamily: PAPER_LABEL_FONT,
     fontSize: 10,
     fontWeight: '600',
   },
@@ -649,8 +711,10 @@ function createStyles(colors: ThemeColors) {
   dayNum: {
     marginTop: 1,
     color: colors.text,
+    fontFamily: PAPER_LABEL_FONT,
     fontSize: 13,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   dayNumToday: {
     color: colors.indigo,
@@ -672,6 +736,7 @@ function createStyles(colors: ThemeColors) {
   dayTemp: {
     color: colors.subtle,
     fontSize: 8.5,
+    fontFamily: 'sans-serif-medium',
   },
   tableScroll: {
     flex: 1,
@@ -695,6 +760,7 @@ function createStyles(colors: ThemeColors) {
     textAlign: 'center',
     color: colors.muted,
     fontSize: 10,
+    fontFamily: 'sans-serif-medium',
     fontWeight: '600',
   },
   periodTime: {
@@ -703,14 +769,15 @@ function createStyles(colors: ThemeColors) {
     marginTop: 2,
     color: colors.subtle,
     fontSize: 8.5,
+    fontFamily: 'sans-serif-medium',
   },
   block: {
     position: 'absolute',
     minHeight: 48,
     paddingVertical: 4,
     paddingHorizontal: 3,
-    borderRadius: 8,
-    borderWidth: 1.5,
+    borderRadius: 10,
+    borderWidth: 1.25,
     overflow: 'hidden',
   },
   blockFill: {
@@ -722,6 +789,7 @@ function createStyles(colors: ThemeColors) {
     borderRadius: 7,
   },
   blockName: {
+    fontFamily: PAPER_SERIF_FONT,
     fontSize: 10.5,
     fontWeight: '700',
     lineHeight: 14.3,
@@ -729,6 +797,7 @@ function createStyles(colors: ThemeColors) {
   },
   blockRoom: {
     marginTop: 3,
+    fontFamily: PAPER_BODY_FONT,
     fontSize: 9.5,
     lineHeight: 13,
     opacity: 0.82,
@@ -750,12 +819,14 @@ function createStyles(colors: ThemeColors) {
   },
   blockTemp: {
     fontSize: 8.5,
+    fontFamily: 'sans-serif-medium',
     fontWeight: '700',
     includeFontPadding: false,
   },
   blockPop: {
     marginTop: 1,
     fontSize: 8,
+    fontFamily: 'sans-serif',
     lineHeight: 10.5,
     fontWeight: '600',
     opacity: 0.85,
@@ -765,6 +836,7 @@ function createStyles(colors: ThemeColors) {
     marginTop: 3,
     color: colors.subtle,
     fontSize: 8,
+    fontFamily: 'sans-serif',
     fontWeight: '600',
     includeFontPadding: false,
   },
@@ -776,13 +848,15 @@ function createStyles(colors: ThemeColors) {
   },
   weekEmptyTitle: {
     color: colors.text,
-    fontSize: 12,
+    fontFamily: PAPER_SERIF_FONT,
+    fontSize: 16,
     fontWeight: '700',
   },
   weekEmptyText: {
     marginTop: 4,
-    color: colors.subtle,
-    fontSize: 9.5,
+    color: colors.muted,
+    fontFamily: PAPER_BODY_FONT,
+    fontSize: 11.5,
   },
   empty: {
     flex: 1,
@@ -793,14 +867,16 @@ function createStyles(colors: ThemeColors) {
   emptyTitle: {
     marginTop: 10,
     color: colors.text,
-    fontSize: 13,
+    fontFamily: PAPER_SERIF_FONT,
+    fontSize: 18,
     fontWeight: '700',
   },
   emptyText: {
     marginTop: 5,
-    color: colors.subtle,
-    fontSize: 10,
-    lineHeight: 16,
+    color: colors.muted,
+    fontFamily: PAPER_BODY_FONT,
+    fontSize: 12,
+    lineHeight: 18,
     textAlign: 'center',
   },
   emptyButton: {
@@ -813,6 +889,7 @@ function createStyles(colors: ThemeColors) {
   emptyButtonText: {
     color: colors.indigo,
     fontSize: 10.5,
+    fontFamily: 'sans-serif',
     fontWeight: '700',
   },
   })
@@ -822,3 +899,5 @@ function useStyles() {
   const { colors } = useTheme()
   return useMemo(() => createStyles(colors), [colors])
 }
+
+export default memo(TimetableScreen)

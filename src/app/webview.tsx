@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { PressableScale } from '../components/PressableScale'
 import { router, useLocalSearchParams } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { ChevronLeft, Globe, RefreshCw, X } from 'lucide-react-native'
@@ -9,7 +10,6 @@ import {
   Linking,
   PermissionsAndroid,
   Platform,
-  Pressable,
   StyleSheet,
   Text,
   View,
@@ -947,9 +947,9 @@ export default function WebViewScreen() {
     <View style={styles.root}>
       <StatusBar style="dark" />
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable onPress={goBackOrClose} hitSlop={10} style={styles.iconButton}>
+        <PressableScale onPress={goBackOrClose} hitSlop={10} style={styles.iconButton}>
           <ChevronLeft size={21} color={WEB_TEXT} />
-        </Pressable>
+        </PressableScale>
         <View style={styles.titleWrap}>
           <Text style={styles.title} numberOfLines={1}>
             {currentTitle || title}
@@ -958,7 +958,7 @@ export default function WebViewScreen() {
             {host || url}
           </Text>
         </View>
-        <Pressable
+        <PressableScale
           onPress={() => {
             setError(null)
             beginLoading()
@@ -968,10 +968,10 @@ export default function WebViewScreen() {
           style={styles.iconButton}
         >
           <RefreshCw size={18} color={WEB_TEXT} />
-        </Pressable>
-        <Pressable onPress={close} hitSlop={10} style={styles.iconButton}>
+        </PressableScale>
+        <PressableScale onPress={close} hitSlop={10} style={styles.iconButton}>
           <X size={19} color={WEB_TEXT} />
-        </Pressable>
+        </PressableScale>
       </View>
 
       {wantsLocation && geoBlocked ? (
@@ -979,7 +979,7 @@ export default function WebViewScreen() {
           <Text style={styles.geoBannerText}>
             定位权限未开启，网页无法获取当前位置。请允许定位后重试。
           </Text>
-          <Pressable
+          <PressableScale
             onPress={() => {
               void requestGeoPermission().then((granted) => {
                 if (granted) {
@@ -992,15 +992,15 @@ export default function WebViewScreen() {
             style={styles.geoBannerButton}
           >
             <Text style={styles.geoBannerButtonText}>重新授权</Text>
-          </Pressable>
-          <Pressable
+          </PressableScale>
+          <PressableScale
             onPress={() => void Linking.openSettings().catch(() => undefined)}
             style={[styles.geoBannerButton, { backgroundColor: WEB_SURFACE_ALT }]}
           >
             <Text style={[styles.geoBannerButtonText, { color: WEB_TEXT }]}>
               去设置
             </Text>
-          </Pressable>
+          </PressableScale>
         </View>
       ) : null}
 
@@ -1132,7 +1132,7 @@ export default function WebViewScreen() {
                 {url || baseUrl}
               </Text>
               <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
-                <Pressable
+                <PressableScale
                   onPress={() => {
                     setError(null)
                     beginLoading()
@@ -1143,16 +1143,16 @@ export default function WebViewScreen() {
                   <Text style={[styles.errorButtonText, { color: '#FFFFFF' }]}>
                     重新加载
                   </Text>
-                </Pressable>
+                </PressableScale>
                 {url ? (
-                  <Pressable
+                  <PressableScale
                     onPress={() => void Linking.openURL(url).catch(() => undefined)}
                     style={[styles.errorButton, { backgroundColor: WEB_SURFACE_ALT }]}
                   >
                     <Text style={[styles.errorButtonText, { color: WEB_TEXT }]}>
                       用浏览器打开
                     </Text>
-                  </Pressable>
+                  </PressableScale>
                 ) : null}
               </View>
             </View>
@@ -1205,6 +1205,7 @@ const styles = StyleSheet.create({
     flex: 1,
     color: '#92400E',
     fontSize: 10,
+    fontFamily: 'sans-serif',
     lineHeight: 15,
   },
   geoBannerButton: {
@@ -1218,6 +1219,7 @@ const styles = StyleSheet.create({
   geoBannerButtonText: {
     color: '#FFFFFF',
     fontSize: 10,
+    fontFamily: 'sans-serif',
     fontWeight: '700',
   },
   progressBar: { height: '100%', backgroundColor: WEB_ACCENT },
@@ -1242,11 +1244,7 @@ const styles = StyleSheet.create({
     height: 34,
     borderRadius: 999,
     backgroundColor: WEB_SURFACE,
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.14,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
+    boxShadow: '0px 4px 12px rgba(15,23,42,0.14)',
   },
   loadingText: { color: WEB_MUTED, fontSize: 10.5, fontWeight: '600' },
   syncErrorBanner: {
@@ -1281,12 +1279,14 @@ const styles = StyleSheet.create({
     marginTop: 10,
     color: WEB_TEXT,
     fontSize: 14,
+    fontFamily: 'serif',
     fontWeight: '800',
   },
   errorText: {
     marginTop: 6,
     color: WEB_MUTED,
     fontSize: 11,
+    fontFamily: 'sans-serif',
     lineHeight: 17,
     textAlign: 'center',
   },
@@ -1294,6 +1294,7 @@ const styles = StyleSheet.create({
     marginTop: 6,
     color: WEB_SUBTLE,
     fontSize: 9,
+    fontFamily: 'sans-serif',
     textAlign: 'center',
   },
   errorButton: {

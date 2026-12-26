@@ -1,10 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import { PressableScale } from './PressableScale'
 import { useEffect, useMemo, useState } from 'react'
 import { Download, ShieldCheck, Sparkles, X } from 'lucide-react-native'
 import {
   ActivityIndicator,
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -38,11 +38,7 @@ function createStyles(colors: ThemeColors) {
       padding: 19,
       borderRadius: 24,
       backgroundColor: colors.surface,
-      shadowColor: colors.shadow,
-      shadowOpacity: 0.22,
-      shadowRadius: 28,
-      shadowOffset: { width: 0, height: 16 },
-      elevation: 10,
+      boxShadow: '0px 16px 28px rgba(46,36,22,0.22)',
     },
     head: {
       flexDirection: 'row',
@@ -64,6 +60,7 @@ function createStyles(colors: ThemeColors) {
     eyebrow: {
       color: colors.indigo,
       fontSize: 9,
+      fontFamily: 'sans-serif-medium',
       fontWeight: '700',
       letterSpacing: 0.5,
     },
@@ -71,6 +68,7 @@ function createStyles(colors: ThemeColors) {
       marginTop: 2,
       color: colors.text,
       fontSize: 17,
+      fontFamily: 'serif',
       fontWeight: '800',
     },
     close: {
@@ -90,6 +88,7 @@ function createStyles(colors: ThemeColors) {
     version: {
       color: colors.text,
       fontSize: 24,
+      fontFamily: 'sans-serif',
       fontWeight: '800',
     },
     sizePill: {
@@ -101,6 +100,7 @@ function createStyles(colors: ThemeColors) {
     sizeText: {
       color: colors.muted,
       fontSize: 9,
+      fontFamily: 'sans-serif',
       fontWeight: '600',
     },
     notes: {
@@ -124,6 +124,7 @@ function createStyles(colors: ThemeColors) {
       flex: 1,
       color: colors.text,
       fontSize: 11,
+      fontFamily: 'sans-serif-medium',
       lineHeight: 18,
     },
     divider: {
@@ -144,6 +145,7 @@ function createStyles(colors: ThemeColors) {
       flex: 1,
       color: colors.muted,
       fontSize: 8.5,
+      fontFamily: 'sans-serif',
       lineHeight: 14,
     },
     progressBox: {
@@ -157,6 +159,7 @@ function createStyles(colors: ThemeColors) {
     progressText: {
       color: colors.muted,
       fontSize: 9.5,
+      fontFamily: 'sans-serif',
     },
     progressTrack: {
       height: 6,
@@ -174,6 +177,7 @@ function createStyles(colors: ThemeColors) {
       marginTop: 12,
       color: colors.green,
       fontSize: 9.5,
+      fontFamily: 'sans-serif',
       lineHeight: 15,
     },
     errorBox: {
@@ -185,6 +189,7 @@ function createStyles(colors: ThemeColors) {
     errorText: {
       color: colors.red,
       fontSize: 9.5,
+      fontFamily: 'sans-serif',
       lineHeight: 15,
     },
     actions: {
@@ -203,6 +208,7 @@ function createStyles(colors: ThemeColors) {
     laterText: {
       color: colors.muted,
       fontSize: 11,
+      fontFamily: 'sans-serif',
       fontWeight: '700',
     },
     installButton: {
@@ -218,6 +224,7 @@ function createStyles(colors: ThemeColors) {
     installText: {
       color: colors.onAccent,
       fontSize: 11.5,
+      fontFamily: 'sans-serif',
       fontWeight: '700',
     },
   })
@@ -302,14 +309,14 @@ export function UpdateDialog() {
               <Text style={styles.title}>发现新版本</Text>
             </View>
             {!update.downloading && !latest.force && !installed && (
-              <Pressable
+              <PressableScale
                 onPress={dismiss}
                 style={styles.close}
                 hitSlop={8}
                 accessibilityLabel="关闭更新弹窗"
               >
                 <X size={16} color={colors.muted} />
-              </Pressable>
+              </PressableScale>
             )}
           </View>
 
@@ -373,16 +380,16 @@ export function UpdateDialog() {
           {!update.downloading && (
             <View style={styles.actions}>
               {!latest.force && !installed && (
-                <Pressable onPress={dismiss} style={styles.laterButton}>
+                <PressableScale onPress={dismiss} style={styles.laterButton}>
                   <Text style={styles.laterText}>稍后</Text>
-                </Pressable>
+                </PressableScale>
               )}
               {installed ? (
-                <Pressable onPress={dismiss} style={styles.installButton}>
+                <PressableScale onPress={dismiss} style={styles.installButton}>
                   <Text style={styles.installText}>完成</Text>
-                </Pressable>
+                </PressableScale>
               ) : (
-                <Pressable
+                <PressableScale
                   onPress={() => void startInstall()}
                   style={styles.installButton}
                 >
@@ -390,7 +397,7 @@ export function UpdateDialog() {
                   <Text style={styles.installText}>
                     {update.error ? '重试更新' : '立即更新'}
                   </Text>
-                </Pressable>
+                </PressableScale>
               )}
             </View>
           )}

@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from 'react'
+import { PressableScale } from './PressableScale'
 import {
   BackHandler,
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -116,7 +116,7 @@ export function AgreementModal({ onAgree }: { onAgree: () => void }) {
             const active = item.id === activeDoc
             const read = readDocs.includes(item.id)
             return (
-              <Pressable
+              <PressableScale
                 key={item.id}
                 onPress={() => switchDoc(item.id)}
                 style={[styles.tab, active && styles.tabActive]}
@@ -129,7 +129,7 @@ export function AgreementModal({ onAgree }: { onAgree: () => void }) {
                 <Text style={[styles.tabText, active && styles.tabTextActive]}>
                   {item.label}
                 </Text>
-              </Pressable>
+              </PressableScale>
             )
           })}
         </View>
@@ -192,17 +192,17 @@ export function AgreementModal({ onAgree }: { onAgree: () => void }) {
             )}
           </View>
           <View style={styles.actions}>
-            <Pressable onPress={confirmExit} style={styles.declineBtn}>
+            <PressableScale onPress={confirmExit} style={styles.declineBtn}>
               <Text style={styles.declineText}>不同意并退出</Text>
-            </Pressable>
-            <Pressable
+            </PressableScale>
+            <PressableScale
               onPress={onAgree}
               disabled={!allRead}
               style={[styles.agreeBtn, !allRead && styles.agreeBtnDisabled]}
             >
               <Check size={16} color="#fff" />
               <Text style={styles.agreeText}>我已阅读并同意</Text>
-            </Pressable>
+            </PressableScale>
           </View>
         </View>
       </View>
@@ -280,12 +280,14 @@ function createStyles(colors: ThemeColors) {
     docTitle: {
       color: colors.text,
       fontSize: 15,
+      fontFamily: 'serif',
       fontWeight: '800',
       marginBottom: 8,
     },
     preamble: {
       color: colors.text,
       fontSize: 11.5,
+      fontFamily: 'sans-serif',
       lineHeight: 20,
       fontWeight: '700',
       paddingBottom: 4,
@@ -294,6 +296,7 @@ function createStyles(colors: ThemeColors) {
     sectionTitle: {
       color: colors.text,
       fontSize: 12.5,
+      fontFamily: 'serif',
       fontWeight: '800',
       lineHeight: 19,
       marginBottom: 6,
@@ -301,6 +304,7 @@ function createStyles(colors: ThemeColors) {
     paragraph: {
       color: colors.muted,
       fontSize: 11,
+      fontFamily: 'sans-serif',
       lineHeight: 19.5,
       marginBottom: 7,
       textAlign: 'justify',

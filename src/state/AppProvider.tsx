@@ -58,6 +58,8 @@ import { friendlyError } from '../utils/errors'
 const DATA_KEY = 'zhike.local.v1'
 const CREDENTIALS_KEY = 'zhike.credentials.v1'
 const WEATHER_KEY = 'zhike.weather.v1'
+/** 天气缓存有效期：1 小时内直接用缓存，避免频繁消耗和风天气额度。 */
+const WEATHER_TTL_MS = 60 * 60 * 1000
 const WEEK_START_MIGRATION_KEY = 'zhike.schedule.weekStart.v2'
 
 function defaultSemesterStart(now = new Date()): string {
@@ -354,7 +356,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [])
 
 
-  const refreshWeather = useCallback(() => {
+  const weatherForceRef = useRef(false)
+
+  const refreshWeather = useCallback((force = false) => {
+    weatherForceRef.current = force === true
     setWeatherTick((tick) => tick + 1)
   }, [])
 
@@ -385,6 +390,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } catch {
         /* 忽略缓存解析失败 */
       }
+
+      // 缓存还在有效期内且不是手动强制刷新：直接使用，不再请求接口。
+      if (
+        cachedForecast &&
+        !weatherForceRef.current &&
+        Date.now() - cachedForecast.updatedAt < WEATHER_TTL_MS
+      ) {
+        clearTimeout(loadingTimer)
+        if (!cancelled) setWeatherStatus('ready')
+        return
+      }
+      weatherForceRef.current = false
 
       try {
         let fresh: ForecastData
@@ -435,12 +452,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [hydrated, weatherTick])
 
-  useEffect(() => {
-    if (!hydrated || !hasQWeatherKey) return
-    const timer = setInterval(refreshWeather, 5 * 60 * 1000)
-    return () => clearInterval(timer)
-  }, [hydrated, refreshWeather])
-
   const checkUpdate = useCallback(async () => {
     if (updateActive.current) return null
     updateActive.current = true
@@ -486,7 +497,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!hydrated) return
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return
-      refreshWeather()
+      refreshWeather(false)
       void maybeAutoCleanupAppCache()
       void checkUpdate()
     })
@@ -541,7 +552,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           )
           return hourly[nearest]
         },
-        refresh: refreshWeather,
+        refresh: () => refreshWeather(true),
       },
       update: {
         info: updateInfo,

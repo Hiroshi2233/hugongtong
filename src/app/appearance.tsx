@@ -1,338 +1,642 @@
 import { useMemo } from 'react'
 import { router } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
-import { ArrowLeft, Check, Moon, Smartphone, Sun } from 'lucide-react-native'
 import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native'
+  ArrowLeft,
+  Check,
+  Moon,
+  RotateCcw,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Sun,
+} from 'lucide-react-native'
+import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Segmented } from '../components/ui'
+import { GlassSegmented, GlassSurface, PaperSectionHeader } from '../components/PaperUI'
+import { PressableScale } from '../components/PressableScale'
 import { useTheme } from '../state/ThemeProvider'
-import type { ThemeColors, ThemeModeSetting } from '../theme'
+import {
+  GLASS_LEVELS,
+  MOTION_LEVELS,
+  RADIUS_LEVELS,
+  type GlassLevel,
+  type MotionLevel,
+  type RadiusLevel,
+  type ThemeAccentId,
+  type ThemeColors,
+  type ThemeMode,
+  type ThemeModeSetting,
+} from '../theme'
+import {
+  PAPER_BODY_FONT,
+  PAPER_LABEL_FONT,
+  PAPER_RADIUS,
+  PAPER_SERIF_FONT,
+  PAPER_SPACE,
+  PAPER_TYPE,
+} from '../theme/paper'
+
+function TinySegmented<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: { id: T; name: string }[]
+  value: T
+  onChange: (value: T) => void
+}) {
+  const { colors } = useTheme()
+  const styles = useStyles()
+  return (
+    <View style={[styles.tinySeg, { backgroundColor: colors.surfaceAlt, borderColor: colors.line }]}>
+      {options.map((item) => {
+        const active = item.id === value
+        return (
+          <PressableScale
+            key={item.id}
+            scaleTo={0.95}
+            onPress={() => onChange(item.id)}
+            style={[
+              styles.tinySegItem,
+              active && [styles.tinySegItemActive, { backgroundColor: colors.glassStrong, borderColor: colors.line }],
+            ]}
+          >
+            <Text
+              style={[
+                styles.tinySegText,
+                { color: active ? colors.indigo : colors.muted },
+                active && styles.tinySegTextActive,
+              ]}
+            >
+              {item.name}
+            </Text>
+          </PressableScale>
+        )
+      })}
+    </View>
+  )
+}
 
 export default function AppearanceScreen() {
-  const { colors, mode, palette, paletteId, palettes, modeSetting, setPalette, setModeSetting } =
-    useTheme()
+  const {
+    mode,
+    colors,
+    palette,
+    paletteId,
+    palettes,
+    modeSetting,
+    accentId,
+    accentOptions,
+    glassLevel,
+    radiusLevel,
+    motionLevel,
+    setPalette,
+    setModeSetting,
+    setAccentId,
+    setGlassLevel,
+    setRadiusLevel,
+    setMotionLevel,
+    resetAppearance,
+  } = useTheme()
   const styles = useStyles()
   const insets = useSafeAreaInsets()
 
+  const activeAccent =
+    accentId === 'theme'
+      ? { name: '跟随主题', swatch: palette.preview.accent }
+      : accentOptions.find((item) => item.id === accentId) ?? accentOptions[0]
+
+  const glassLabel = GLASS_LEVELS.find((item) => item.id === glassLevel)?.name ?? '均衡'
+  const modeOptions = useMemo(
+    () => [
+      { value: 'light' as const, label: '浅色', icon: <Sun size={14} color={colors.indigo} /> },
+      { value: 'dark' as const, label: '深色', icon: <Moon size={14} color={colors.indigo} /> },
+      {
+        value: 'system' as const,
+        label: '跟随系统',
+        icon: <Smartphone size={14} color={colors.indigo} />,
+      },
+    ],
+    [colors.indigo],
+  )
+
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
+    <View style={styles.root}>
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
-      <View
-        style={[
-          styles.header,
-          {
-            backgroundColor: colors.surface,
-            borderBottomColor: colors.line,
-            paddingTop: insets.top + 8,
-          },
-        ]}
-      >
-        <Pressable
+      <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
+        <PressableScale
           onPress={() => {
             if (router.canGoBack()) router.back()
             else router.replace('/(tabs)/profile')
           }}
           hitSlop={10}
-          style={styles.backBtn}
+          style={[styles.backBtn, { backgroundColor: colors.glass, borderColor: colors.glassBorder }]}
         >
-          <ArrowLeft size={20} color={colors.text} />
-        </Pressable>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.headerTitle}>外观与主题</Text>
-          <Text style={styles.headerSub}>
-            当前：{palette.name} · {mode === 'dark' ? '暗色' : '亮色'}
+          <ArrowLeft size={19} color={colors.text} />
+        </PressableScale>
+        <View style={styles.headerCopy}>
+          <Text style={[styles.headerMicro, { color: colors.muted }]}>设置 · 实时预览</Text>
+          <Text style={[styles.headerTitle, { color: colors.text }]}>外观与主题</Text>
+        </View>
+        <View style={[styles.livePill, { backgroundColor: colors.indigoSoft }]}>
+          <View style={[styles.liveDot, { backgroundColor: colors.indigo }]} />
+          <Text style={[styles.liveText, { color: colors.indigo }]}>
+            {palette.name} · {mode === 'dark' ? '深色' : '浅色'}
           </Text>
         </View>
       </View>
 
       <ScrollView
-        contentContainerStyle={{ padding: 14, paddingBottom: insets.bottom + 30 }}
+        contentContainerStyle={{ paddingHorizontal: PAPER_SPACE.lg, paddingBottom: insets.bottom + 36 }}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={styles.groupTitle}>显示模式</Text>
-        <Segmented<ThemeModeSetting>
-          options={[
-            { value: 'system', label: '跟随系统', icon: Smartphone },
-            { value: 'light', label: '浅色', icon: Sun },
-            { value: 'dark', label: '暗色', icon: Moon },
-          ]}
+        <GlassSurface style={styles.previewCard} contentStyle={styles.previewContent}>
+          <View style={styles.previewHead}>
+            <View
+              style={[styles.previewIcon, { backgroundColor: colors.indigoSoft, borderColor: colors.line }]}
+            >
+              <Sparkles size={15} color={colors.indigo} />
+            </View>
+            <View style={styles.previewCopy}>
+              <Text style={[styles.previewTitle, { color: colors.text }]}>晚上好，同学</Text>
+              <Text style={[styles.previewSub, { color: colors.muted }]}>
+                今天没有课程 · 玻璃{glassLabel}
+              </Text>
+            </View>
+            <View
+              style={[styles.previewChip, { backgroundColor: colors.surfaceAlt, borderColor: colors.line }]}
+            >
+              <Text style={[styles.previewChipText, { color: colors.indigo }]}>实时</Text>
+            </View>
+          </View>
+
+          <View
+            style={[styles.previewStats, { backgroundColor: colors.surfaceAlt, borderColor: colors.line }]}
+          >
+            <View style={styles.previewStat}>
+              <Text style={[styles.previewStatLabel, { color: colors.muted }]}>一卡通余额</Text>
+              <Text style={[styles.previewStatValue, { color: colors.text }]}>¥54.75</Text>
+            </View>
+            <View style={[styles.previewSep, { backgroundColor: colors.line }]} />
+            <View style={styles.previewStat}>
+              <Text style={[styles.previewStatLabel, { color: colors.muted }]}>今日消费</Text>
+              <Text style={[styles.previewStatValue, { color: colors.text }]}>¥2.40</Text>
+            </View>
+            <View style={[styles.previewSep, { backgroundColor: colors.line }]} />
+            <View style={styles.previewStat}>
+              <Text style={[styles.previewStatLabel, { color: colors.muted }]}>宿舍电量</Text>
+              <Text style={[styles.previewStatValue, { color: colors.text }]}>32.3 度</Text>
+            </View>
+          </View>
+
+          <View style={styles.previewActionRow}>
+            <View
+              style={[
+                styles.previewPrimary,
+                { backgroundColor: colors.indigoSoft, borderColor: colors.indigo },
+              ]}
+            >
+              <Text style={[styles.previewPrimaryText, { color: colors.indigo }]}>开始用水</Text>
+            </View>
+            <View
+              style={[styles.previewGhost, { backgroundColor: colors.glass, borderColor: colors.line }]}
+            >
+              <Text style={[styles.previewGhostText, { color: colors.text }]}>账单</Text>
+            </View>
+          </View>
+        </GlassSurface>
+
+        <PaperSectionHeader title="显示模式" note="跟随系统自动切换" />
+        <GlassSegmented<ThemeModeSetting>
+          options={modeOptions}
           value={modeSetting}
           onChange={setModeSetting}
         />
-        <Text style={styles.modeHint}>
-          跟随系统会随手机深色模式自动切换；每套配色都单独适配亮色与暗色。
-        </Text>
 
-        <Text style={styles.groupTitle}>实时预览</Text>
-        <View
-          style={[
-            styles.previewCard,
-            { backgroundColor: colors.surface, borderColor: colors.line },
-          ]}
-        >
-          <View
-            style={[
-              styles.previewHero,
-              { backgroundColor: colors.hero[0] },
-            ]}
-          >
-            <View style={[styles.previewHeroBlob, { backgroundColor: colors.hero[2] }]} />
-            <Text style={styles.previewHeroLabel}>服务大厅</Text>
-            <Text style={styles.previewHeroSub}>办事大厅 · 图书馆</Text>
-            <View style={styles.previewPills}>
-              <View style={styles.previewPill}>
-                <Text style={styles.previewPillText}>考试查询</Text>
-              </View>
-              <View style={styles.previewPill}>
-                <Text style={styles.previewPillText}>成绩查询</Text>
-              </View>
-            </View>
-          </View>
-          <View style={styles.previewBody}>
-            <View style={styles.previewRow}>
-              <View style={[styles.previewIcon, { backgroundColor: colors.indigoSoft }]}>
-                <Text style={[styles.previewIconText, { color: colors.indigo }]}>卡</Text>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.previewTitle}>一卡通 · 示例卡片</Text>
-                <Text style={styles.previewSub}>文字、卡片、图标与状态色都会随主题变化</Text>
-              </View>
-              <View style={[styles.previewBadge, { backgroundColor: colors.greenSoft }]}>
-                <Text style={[styles.previewBadgeText, { color: colors.green }]}>已连接</Text>
-              </View>
-            </View>
-            <View style={styles.previewActions}>
-              <View style={[styles.previewBtn, { backgroundColor: colors.indigo }]}>
-                <Text style={[styles.previewBtnText, { color: colors.onAccent }]}>主要按钮</Text>
-              </View>
-              <View
-                style={[
-                  styles.previewBtn,
-                  { backgroundColor: colors.surfaceAlt, borderWidth: 1, borderColor: colors.line },
-                ]}
-              >
-                <Text style={[styles.previewBtnText, { color: colors.text }]}>次要按钮</Text>
-              </View>
-            </View>
-          </View>
-        </View>
-
-        <Text style={styles.groupTitle}>配色方案 · {palettes.length} 套</Text>
-        <View style={styles.paletteGrid}>
+        <PaperSectionHeader title="主题配色" note={`已选：${palette.name}`} />
+        <View style={styles.themeGrid}>
           {palettes.map((item) => {
             const active = item.id === paletteId
-            const scheme = mode === 'dark' ? item.dark : item.light
-            const preview = item.preview
+            const dark = item.kind === 'dark'
             return (
-              <Pressable
+              <PressableScale
                 key={item.id}
+                scaleTo={0.97}
                 onPress={() => setPalette(item.id)}
-                style={({ pressed }) => [
-                  styles.paletteCard,
-                  { backgroundColor: colors.surface, borderColor: colors.line },
-                  active && { borderColor: scheme.indigo, borderWidth: 1.5 },
-                  pressed && { opacity: 0.85, transform: [{ scale: 0.98 }] },
+                style={[
+                  styles.themeCard,
+                  {
+                    backgroundColor: active ? colors.glassStrong : colors.glass,
+                    borderColor: active ? colors.indigo : colors.glassBorder,
+                  },
                 ]}
               >
-                <View style={styles.palettePreview}>
+                <View
+                  style={[
+                    styles.themeSwatch,
+                    {
+                      backgroundColor: item.colors.background,
+                      borderColor: active ? colors.indigo : item.colors.line,
+                    },
+                  ]}
+                >
                   <View
                     style={[
-                      styles.paletteHalf,
-                      { backgroundColor: preview.lightBg, padding: 7 },
+                      styles.themeSwatchCard,
+                      { backgroundColor: item.colors.surface, borderColor: item.colors.line },
                     ]}
                   >
-                    <View style={[styles.miniCard, { backgroundColor: preview.lightSurface }]}>
-                      <View
-                        style={[styles.miniLine, { backgroundColor: preview.lightAccent, width: '55%' }]}
-                      />
-                      <View style={[styles.miniLine, { backgroundColor: '#cbd5e1', width: '80%' }]} />
-                      <View
-                        style={[
-                          styles.miniPill,
-                          { backgroundColor: preview.lightAccent, marginTop: 4 },
-                        ]}
-                      />
-                    </View>
+                    <View style={[styles.themeSwatchLine, { backgroundColor: item.colors.text }]} />
+                    <View
+                      style={[
+                        styles.themeSwatchLine,
+                        styles.themeSwatchLineShort,
+                        { backgroundColor: item.colors.muted, opacity: 0.75 },
+                      ]}
+                    />
                   </View>
                   <View
                     style={[
-                      styles.paletteHalf,
-                      { backgroundColor: preview.darkBg, padding: 7 },
+                      styles.themeSwatchPill,
+                      { backgroundColor: item.colors.indigo, borderColor: item.colors.glassHighlight },
                     ]}
-                  >
-                    <View style={[styles.miniCard, { backgroundColor: preview.darkSurface }]}>
-                      <View
-                        style={[styles.miniLine, { backgroundColor: preview.darkAccent, width: '55%' }]}
-                      />
-                      <View style={[styles.miniLine, { backgroundColor: '#64748b', width: '80%' }]} />
-                      <View
-                        style={[
-                          styles.miniPill,
-                          { backgroundColor: preview.darkAccent, marginTop: 4 },
-                        ]}
-                      />
-                    </View>
-                  </View>
+                  />
+                  <View
+                    style={[
+                      styles.themeSwatchGlass,
+                      { backgroundColor: item.colors.glass, borderColor: item.colors.glassBorder },
+                    ]}
+                  />
                 </View>
-                <View style={styles.paletteInfo}>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={styles.paletteName} numberOfLines={1}>
+                <View style={styles.themeCardInfo}>
+                  <View style={styles.themeCardCopy}>
+                    <Text style={[styles.themeName, { color: colors.text }]} numberOfLines={1}>
                       {item.name}
                     </Text>
-                    <Text style={styles.paletteTag} numberOfLines={1}>
-                      {item.tagline}
+                    <Text style={[styles.themeMeta, { color: colors.muted }]} numberOfLines={1}>
+                      {item.en} · {dark ? '深色' : '浅色'}
                     </Text>
                   </View>
                   {active ? (
-                    <View style={[styles.checkBadge, { backgroundColor: scheme.indigo }]}>
-                      <Check size={12} color={scheme.onAccent} />
+                    <View style={[styles.themeCheck, { backgroundColor: colors.indigo }]}>
+                      <Check size={11} color={colors.onAccent} strokeWidth={3} />
                     </View>
                   ) : null}
                 </View>
-                <View style={styles.swatches}>
-                  {[scheme.background, scheme.surfaceAlt, scheme.indigo, scheme.green, scheme.amber].map(
-                    (color, index) => (
-                      <View
-                        key={`${color}-${index}`}
-                        style={[styles.swatch, { backgroundColor: color }]}
-                      />
-                    ),
-                  )}
-                </View>
-              </Pressable>
+              </PressableScale>
             )
           })}
         </View>
-        <Text style={styles.footerHint}>
-          主题会立即应用并保存在本机；网页内容仍按官方页面原样展示。
-        </Text>
+
+        <PaperSectionHeader title="强调色" note={`当前：${activeAccent.name}`} />
+        <View style={[styles.accentRow, { backgroundColor: colors.glass, borderColor: colors.line }]}>
+          <PressableScale
+            onPress={() => setAccentId('theme')}
+            style={[styles.accentDotWrap, accentId === 'theme' && { borderColor: colors.indigo }]}
+          >
+            <View style={[styles.accentDot, { backgroundColor: palette.preview.accent }]} />
+          </PressableScale>
+          {accentOptions.map((item) => {
+            const active = accentId === item.id
+            return (
+              <PressableScale
+                key={item.id}
+                onPress={() => setAccentId(item.id as ThemeAccentId)}
+                style={[styles.accentDotWrap, active && { borderColor: colors.indigo }]}
+              >
+                <View style={[styles.accentDot, { backgroundColor: item.swatch }]} />
+              </PressableScale>
+            )
+          })}
+        </View>
+
+        <PaperSectionHeader title="细节手感" note="玻璃 · 圆角 · 动效" />
+        <GlassSurface style={styles.tuneCard} contentStyle={styles.tuneContent}>
+          <View style={styles.tuneRow}>
+            <Text style={[styles.tuneLabel, { color: colors.muted }]}>玻璃质感</Text>
+            <TinySegmented<GlassLevel>
+              options={GLASS_LEVELS}
+              value={glassLevel}
+              onChange={setGlassLevel}
+            />
+          </View>
+          <View style={[styles.tuneDivider, { backgroundColor: colors.line }]} />
+          <View style={styles.tuneRow}>
+            <Text style={[styles.tuneLabel, { color: colors.muted }]}>圆角风格</Text>
+            <TinySegmented<RadiusLevel>
+              options={RADIUS_LEVELS}
+              value={radiusLevel}
+              onChange={setRadiusLevel}
+            />
+          </View>
+          <View style={[styles.tuneDivider, { backgroundColor: colors.line }]} />
+          <View style={styles.tuneRow}>
+            <Text style={[styles.tuneLabel, { color: colors.muted }]}>动效弹性</Text>
+            <TinySegmented<MotionLevel>
+              options={MOTION_LEVELS}
+              value={motionLevel}
+              onChange={setMotionLevel}
+            />
+          </View>
+        </GlassSurface>
+
+        <View style={[styles.noteCard, { backgroundColor: colors.glass, borderColor: colors.line }]}>
+          <ShieldCheck size={15} color={colors.green} />
+          <Text style={[styles.noteText, { color: colors.muted }]}>
+            所有改动实时生效并仅保存在本机；深色主题会同步调整玻璃透明度与文字对比度，成功 / 警告 /
+            危险语义色保持稳定。
+          </Text>
+        </View>
+
+        <PressableScale
+          onPress={resetAppearance}
+          style={[styles.resetBtn, { backgroundColor: colors.glass, borderColor: colors.line }]}
+        >
+          <RotateCcw size={14} color={colors.muted} />
+          <Text style={[styles.resetText, { color: colors.muted }]}>恢复默认外观</Text>
+        </PressableScale>
+
+        <View style={styles.footerRow}>
+          <Sparkles size={12} color={colors.subtle} />
+          <Text style={[styles.footerHint, { color: colors.subtle }]}>
+            {palette.name} · {palettes.length} 套主题 · {accentOptions.length + 1} 个强调色 · 玻璃 / 圆角 /
+            动效自由组合
+          </Text>
+        </View>
       </ScrollView>
     </View>
   )
 }
 
-function createStyles(colors: ThemeColors) {
+function createStyles(colors: ThemeColors, mode: ThemeMode) {
   return StyleSheet.create({
-    root: { flex: 1 },
+    root: { flex: 1, backgroundColor: 'transparent' },
     header: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 7,
+      gap: PAPER_SPACE.md,
+      paddingHorizontal: PAPER_SPACE.lg,
+      paddingBottom: PAPER_SPACE.sm,
+    },
+    backBtn: {
+      width: 38,
+      height: 38,
+      borderRadius: PAPER_RADIUS.md,
+      borderWidth: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    headerCopy: { flex: 1, minWidth: 0 },
+    headerMicro: {
+      fontFamily: PAPER_LABEL_FONT,
+      fontSize: PAPER_TYPE.micro,
+      fontWeight: '600',
+      letterSpacing: 0.4,
+    },
+    headerTitle: {
+      marginTop: 1,
+      fontFamily: PAPER_SERIF_FONT,
+      fontSize: 23,
+      lineHeight: 28,
+      fontWeight: '700',
+      letterSpacing: -0.2,
+    },
+    livePill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      height: 28,
       paddingHorizontal: 10,
-      paddingBottom: 10,
-      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderRadius: PAPER_RADIUS.pill,
     },
-    backBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
-    headerTitle: { color: colors.text, fontSize: 17, fontWeight: '800' },
-    headerSub: { marginTop: 2, color: colors.muted, fontSize: 9.5 },
-    groupTitle: {
-      marginTop: 16,
-      marginBottom: 8,
-      marginLeft: 4,
-      color: colors.muted,
-      fontSize: 10.5,
-      fontWeight: '800',
+    liveDot: { width: 5, height: 5, borderRadius: 3 },
+    liveText: {
+      fontFamily: PAPER_LABEL_FONT,
+      fontSize: 10,
+      fontWeight: '700',
     },
-    modeHint: {
-      marginTop: 8,
-      marginHorizontal: 4,
-      color: colors.subtle,
-      fontSize: 9.5,
+    previewCard: { marginTop: PAPER_SPACE.md, borderRadius: PAPER_RADIUS.xl },
+    previewContent: { padding: PAPER_SPACE.md + 2 },
+    previewHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    previewIcon: {
+      width: 36,
+      height: 36,
+      borderRadius: 13,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: StyleSheet.hairlineWidth,
+    },
+    previewCopy: { flex: 1, minWidth: 0 },
+    previewTitle: {
+      fontFamily: PAPER_SERIF_FONT,
+      fontSize: 19,
+      lineHeight: 23,
+      fontWeight: '700',
+    },
+    previewSub: {
+      marginTop: 2,
+      fontFamily: PAPER_BODY_FONT,
+      fontSize: 11,
       lineHeight: 15,
     },
-    previewCard: {
-      borderRadius: 22,
+    previewChip: {
+      paddingHorizontal: 9,
+      height: 26,
+      borderRadius: PAPER_RADIUS.pill,
+      borderWidth: StyleSheet.hairlineWidth,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    previewChipText: { fontFamily: PAPER_LABEL_FONT, fontSize: 10, fontWeight: '700' },
+    previewStats: {
+      flexDirection: 'row',
+      alignItems: 'stretch',
+      marginTop: PAPER_SPACE.md,
+      paddingVertical: 10,
+      paddingHorizontal: 4,
+      borderRadius: PAPER_RADIUS.md,
+      borderWidth: StyleSheet.hairlineWidth,
+    },
+    previewStat: { flex: 1, alignItems: 'center' },
+    previewStatLabel: { fontFamily: PAPER_LABEL_FONT, fontSize: 10, fontWeight: '600' },
+    previewStatValue: {
+      marginTop: 3,
+      fontFamily: PAPER_LABEL_FONT,
+      fontSize: 14,
+      fontWeight: '700',
+      fontVariant: ['tabular-nums'],
+    },
+    previewSep: { width: StyleSheet.hairlineWidth, marginVertical: 3 },
+    previewActionRow: { flexDirection: 'row', gap: 8, marginTop: PAPER_SPACE.md },
+    previewPrimary: {
+      flex: 1.3,
+      height: 38,
+      borderRadius: PAPER_RADIUS.sm,
+      borderWidth: StyleSheet.hairlineWidth,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    previewPrimaryText: { fontFamily: PAPER_LABEL_FONT, fontSize: 12, fontWeight: '700' },
+    previewGhost: {
+      flex: 1,
+      height: 38,
+      borderRadius: PAPER_RADIUS.sm,
+      borderWidth: StyleSheet.hairlineWidth,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    previewGhostText: { fontFamily: PAPER_LABEL_FONT, fontSize: 12, fontWeight: '600' },
+    themeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+    themeCard: {
+      width: '48.4%',
+      borderRadius: PAPER_RADIUS.lg,
+      borderWidth: 1,
+      padding: 8,
+    },
+    themeSwatch: {
+      height: 58,
+      borderRadius: PAPER_RADIUS.sm,
+      padding: 9,
+      justifyContent: 'center',
       borderWidth: StyleSheet.hairlineWidth,
       overflow: 'hidden',
-      shadowColor: colors.shadow,
-      shadowOpacity: 0.08,
-      shadowRadius: 16,
-      shadowOffset: { width: 0, height: 8 },
-      elevation: 3,
     },
-    previewHero: { padding: 16, overflow: 'hidden', position: 'relative' },
-    previewHeroBlob: {
-      position: 'absolute',
-      width: 140,
-      height: 140,
-      borderRadius: 70,
-      right: -45,
-      top: -55,
-      opacity: 0.3,
-    },
-    previewHeroLabel: { color: '#fff', fontSize: 19, fontWeight: '800' },
-    previewHeroSub: { marginTop: 3, color: 'rgba(255,255,255,0.78)', fontSize: 9 },
-    previewPills: { flexDirection: 'row', gap: 7, marginTop: 12 },
-    previewPill: {
-      paddingHorizontal: 10,
+    themeSwatchCard: {
+      width: '58%',
+      borderRadius: 9,
+      borderWidth: StyleSheet.hairlineWidth,
+      paddingHorizontal: 7,
       paddingVertical: 6,
-      borderRadius: 10,
-      backgroundColor: 'rgba(255,255,255,0.17)',
+      gap: 5,
     },
-    previewPillText: { color: '#fff', fontSize: 9, fontWeight: '800' },
-    previewBody: { padding: 14 },
-    previewRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-    previewIcon: {
+    themeSwatchLine: { height: 5, width: '76%', borderRadius: 3, opacity: 0.86 },
+    themeSwatchLineShort: { width: '46%', height: 4, opacity: 0.7 },
+    themeSwatchPill: {
+      position: 'absolute',
+      right: 9,
+      top: 9,
+      width: 22,
+      height: 10,
+      borderRadius: 5,
+      borderWidth: StyleSheet.hairlineWidth,
+    },
+    themeSwatchGlass: {
+      position: 'absolute',
+      right: 9,
+      bottom: 9,
       width: 34,
-      height: 34,
-      borderRadius: 11,
-      alignItems: 'center',
-      justifyContent: 'center',
+      height: 18,
+      borderRadius: 9,
+      borderWidth: StyleSheet.hairlineWidth,
+      opacity: 0.9,
     },
-    previewIconText: { fontSize: 12, fontWeight: '800' },
-    previewTitle: { color: colors.text, fontSize: 11.5, fontWeight: '800' },
-    previewSub: { marginTop: 2, color: colors.subtle, fontSize: 8.5, lineHeight: 13 },
-    previewBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999 },
-    previewBadgeText: { fontSize: 8.5, fontWeight: '800' },
-    previewActions: { flexDirection: 'row', gap: 8, marginTop: 13 },
-    previewBtn: {
-      flex: 1,
-      height: 36,
-      borderRadius: 11,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    previewBtnText: { fontSize: 10, fontWeight: '800' },
-    paletteGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-    paletteCard: {
-      width: '48.4%',
-      borderRadius: 19,
-      borderWidth: 1,
-      padding: 9,
-    },
-    palettePreview: {
+    themeCardInfo: {
       flexDirection: 'row',
-      borderRadius: 12,
-      overflow: 'hidden',
-      height: 62,
+      alignItems: 'center',
+      gap: 6,
+      marginTop: 8,
+      paddingHorizontal: 1,
     },
-    paletteHalf: { flex: 1 },
-    miniCard: { flex: 1, borderRadius: 6, padding: 5, justifyContent: 'center', gap: 3 },
-    miniLine: { height: 3.5, borderRadius: 2 },
-    miniPill: { width: 22, height: 7, borderRadius: 4 },
-    paletteInfo: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 9 },
-    paletteName: { color: colors.text, fontSize: 11.5, fontWeight: '800' },
-    paletteTag: { marginTop: 2, color: colors.subtle, fontSize: 8 },
-    checkBadge: {
+    themeCardCopy: { flex: 1, minWidth: 0 },
+    themeName: { fontFamily: PAPER_LABEL_FONT, fontSize: 12.5, fontWeight: '700' },
+    themeMeta: { marginTop: 2, fontFamily: PAPER_BODY_FONT, fontSize: 9.5 },
+    themeCheck: {
+      width: 19,
+      height: 19,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    accentRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: PAPER_RADIUS.lg,
+      borderWidth: StyleSheet.hairlineWidth,
+    },
+    accentDotWrap: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      borderWidth: 1.5,
+      borderColor: 'transparent',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    accentDot: {
       width: 20,
       height: 20,
       borderRadius: 10,
+      borderWidth: 1,
+      borderColor: mode === 'dark' ? 'rgba(255,255,255,0.28)' : colors.glassHighlight,
+    },
+    tuneCard: { borderRadius: PAPER_RADIUS.lg },
+    tuneContent: { paddingHorizontal: PAPER_SPACE.md, paddingVertical: 4 },
+    tuneRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      paddingVertical: 9,
+    },
+    tuneLabel: { fontFamily: PAPER_LABEL_FONT, fontSize: 11.5, fontWeight: '600' },
+    tuneDivider: { height: StyleSheet.hairlineWidth },
+    tinySeg: {
+      flexDirection: 'row',
+      gap: 2,
+      padding: 3,
+      borderRadius: PAPER_RADIUS.pill,
+      borderWidth: StyleSheet.hairlineWidth,
+    },
+    tinySegItem: {
+      minWidth: 54,
+      height: 28,
+      paddingHorizontal: 8,
+      borderRadius: PAPER_RADIUS.pill,
       alignItems: 'center',
       justifyContent: 'center',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: 'transparent',
     },
-    swatches: { flexDirection: 'row', gap: 4, marginTop: 8 },
-    swatch: { width: 14, height: 14, borderRadius: 5 },
+    tinySegItemActive: { borderWidth: StyleSheet.hairlineWidth },
+    tinySegText: { fontFamily: PAPER_LABEL_FONT, fontSize: 10.5, fontWeight: '600' },
+    tinySegTextActive: { fontWeight: '700' },
+    noteCard: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
+      marginTop: PAPER_SPACE.xl,
+      padding: 12,
+      borderRadius: PAPER_RADIUS.lg,
+      borderWidth: StyleSheet.hairlineWidth,
+    },
+    noteText: { flex: 1, fontFamily: PAPER_BODY_FONT, fontSize: 11, lineHeight: 17 },
+    resetBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      marginTop: PAPER_SPACE.md,
+      height: 44,
+      borderRadius: PAPER_RADIUS.md,
+      borderWidth: StyleSheet.hairlineWidth,
+    },
+    resetText: { fontFamily: PAPER_LABEL_FONT, fontSize: 12, fontWeight: '600' },
+    footerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 5,
+      marginTop: PAPER_SPACE.lg,
+      paddingHorizontal: 12,
+    },
     footerHint: {
-      marginTop: 14,
-      marginHorizontal: 4,
-      color: colors.subtle,
-      fontSize: 9.5,
+      flex: 1,
+      fontFamily: PAPER_BODY_FONT,
+      fontSize: 10,
       lineHeight: 15,
       textAlign: 'center',
     },
@@ -340,6 +644,6 @@ function createStyles(colors: ThemeColors) {
 }
 
 function useStyles() {
-  const { colors } = useTheme()
-  return useMemo(() => createStyles(colors), [colors])
+  const { colors, mode } = useTheme()
+  return useMemo(() => createStyles(colors, mode), [colors, mode])
 }

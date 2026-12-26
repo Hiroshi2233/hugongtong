@@ -1,13 +1,20 @@
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { router, useFocusEffect } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import DateTimePicker, {
   type DateTimePickerEvent,
 } from '@react-native-community/datetimepicker'
-import { LinearGradient } from 'expo-linear-gradient'
+import * as Clipboard from 'expo-clipboard'
+import Animated, {
+  FadeIn,
+  FadeOut,
+  LinearTransition,
+} from 'react-native-reanimated'
 import {
   CalendarDays,
   ChevronDown,
+  FolderGit2,
+  HeartHandshake,
   ChevronRight,
   ChevronUp,
   Clock3,
@@ -18,38 +25,53 @@ import {
   GraduationCap,
   Library,
   LogOut,
+  Mail,
+  Megaphone,
   Repeat2,
   ShieldAlert,
   ShieldCheck,
+  Shirt,
   Sun,
   Trash2,
+  WashingMachine,
   UserRound,
   Zap,
 } from 'lucide-react-native'
 import {
-  Pressable,
+  Linking,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   View,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { appAlert } from '../../components/AppDialog'
+import { GlassSurface } from '../../components/PaperUI'
+import { TabBlurTarget } from '../../components/TabBlurTarget'
+import { PressableScale } from '../../components/PressableScale'
+import { Sheet } from '../../components/ui'
+import { AnimatedSwitch } from '../../components/AnimatedSwitch'
 import { useApp } from '../../state/AppProvider'
 import { useCharge } from '../../state/ChargeProvider'
+import { useLaundry } from '../../state/LaundryProvider'
 import { useTheme } from '../../state/ThemeProvider'
 import { useUtility } from '../../state/UtilityProvider'
-import { currentAppVersion, type UpdateManifest } from '../../services/update'
+import { currentAppVersion, IS_TEST_BUILD, type UpdateManifest } from '../../services/update'
 import { hostOfUrl, jwxtDisplayName } from '../../services/jwxt'
 import { readLibraryLogin, saveLibraryLogin } from '../../services/library'
 import { clearAppCache, getAppCacheSize } from '../../services/cache'
 import { requestWebViewCacheClear } from '../../services/webviewCache'
+import { fetchDonationConfig, defaultDonationConfig, type DonationConfig } from '../../services/donation'
+import {
+  isAdminUnlocked,
+  readGithubToken,
+  verifyGithubAdminAccess,
+} from '../../services/announcement'
 import { isoDate, parseISODate, weekNumberFor } from '../../utils/date'
 import { isActive } from '../../utils/course'
 import { totalPeriods } from '../../utils/schedule'
 import { splitUpdateNotes } from '../../utils/updateNotes'
-import { APP_NAME } from '../../config'
+import { APP_NAME, PROJECT_URL } from '../../config'
 import type { ThemeColors } from '../../theme'
 
 function formatTime(timestamp: number | null): string {
@@ -71,7 +93,7 @@ function maskPhone(phone?: string): string {
   return phone.length >= 7 ? `${phone.slice(0, 3)}****${phone.slice(-4)}` : phone
 }
 
-export default function ProfileScreen() {
+function ProfileScreen() {
   const {
     student,
     courses,
@@ -91,13 +113,23 @@ export default function ProfileScreen() {
   } = useApp()
   const {
     qzhq,
+    life798,
     hbeu,
     ehallLogged,
     card,
     logoutQzhq,
+    logoutLife798,
     logoutHbeu,
     logoutEhall,
+    setProvider: setUtilityProvider,
   } = useUtility()
+  const {
+    ujingSession,
+    shSession,
+    ujingLogout,
+    shLogout,
+    setProvider: setLaundryProvider,
+  } = useLaundry()
   const {
     token: chargeToken,
     balance: chargeBalance,
@@ -112,20 +144,83 @@ export default function ProfileScreen() {
   const [libraryLogged, setLibraryLogged] = useState(false)
   const [cacheSize, setCacheSize] = useState<number | null>(null)
   const [clearingCache, setClearingCache] = useState(false)
+  const [accountSheet, setAccountSheet] = useState<'hotwater' | 'laundry' | null>(null)
+  const [donation, setDonation] = useState<DonationConfig>(() => defaultDonationConfig())
+  const [adminLogin, setAdminLogin] = useState<string | null>(null)
   const version = currentAppVersion()
+  // 隐藏手势：连点版本号 8 次后再长按 5 秒进入公告发布后台（管理员用）
+  const versionTapRef = useRef(0)
+  const versionTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const adminReadyRef = useRef(false)
+  const adminLongPressedRef = useRef(false)
+
+  useEffect(() => {
+    return () => {
+      if (versionTapTimerRef.current) clearTimeout(versionTapTimerRef.current)
+    }
+  }, [])
+
+  const handleVersionTap = useCallback(() => {
+    if (adminReadyRef.current) {
+      adminReadyRef.current = false
+      versionTapRef.current = 0
+      return
+    }
+    if (versionTapTimerRef.current) clearTimeout(versionTapTimerRef.current)
+    versionTapRef.current += 1
+    if (versionTapRef.current >= 8) {
+      versionTapRef.current = 0
+      adminReadyRef.current = true
+      adminLongPressedRef.current = false
+      return
+    }
+    versionTapTimerRef.current = setTimeout(() => {
+      versionTapRef.current = 0
+    }, 1800)
+  }, [])
+
+  const handleVersionLongPress = useCallback(() => {
+    if (!adminReadyRef.current) return
+    adminReadyRef.current = false
+    adminLongPressedRef.current = true
+    versionTapRef.current = 0
+    router.push('/announcement-admin')
+  }, [])
 
   useFocusEffect(
     useCallback(() => {
       let active = true
-      void readLibraryLogin().then((logged) => {
-        if (active) setLibraryLogged(logged)
-      })
-      const cacheTimer = setTimeout(() => {
+      const startTimer = setTimeout(() => {
+        void readLibraryLogin().then((logged) => {
+          if (active) setLibraryLogged(logged)
+        })
+        void fetchDonationConfig().then((config) => {
+          if (active) setDonation(config)
+        })
         if (active) setCacheSize(getAppCacheSize())
-      }, 60)
+        // 只有「验证过管理员密码 + 绑定有写权限的 GitHub 令牌」才在版本号下面显示公告后台入口
+        void (async () => {
+          try {
+            const unlocked = await isAdminUnlocked()
+            if (!unlocked) {
+              if (active) setAdminLogin(null)
+              return
+            }
+            const token = await readGithubToken()
+            if (!token.trim()) {
+              if (active) setAdminLogin(null)
+              return
+            }
+            const access = await verifyGithubAdminAccess(token)
+            if (active) setAdminLogin(access.login)
+          } catch {
+            if (active) setAdminLogin(null)
+          }
+        })()
+      }, 250)
       return () => {
         active = false
-        clearTimeout(cacheTimer)
+        clearTimeout(startTimer)
       }
     }, []),
   )
@@ -171,31 +266,9 @@ export default function ProfileScreen() {
     ])
   }
 
-  const manageQzhq = () => {
-    if (!qzhq) {
-      router.push('/(tabs)/utility')
-      return
-    }
-    appAlert(
-      '趣智后勤热水',
-      `已登录：${maskPhone(qzhq.telPhone)}${qzhq.name ? `（${qzhq.name}）` : ''}`,
-      [
-        { text: '取消', style: 'cancel' },
-        { text: '去水电页', onPress: () => router.push('/(tabs)/utility') },
-        {
-          text: '退出登录',
-          style: 'destructive',
-          onPress: () => {
-            void logoutQzhq()
-          },
-        },
-      ],
-    )
-  }
-
   const manageCharge = () => {
     if (!chargeToken) {
-      router.push('/(tabs)/charge')
+      router.push({ pathname: '/(tabs)/life', params: { segment: 'charge' } })
       return
     }
     appAlert(
@@ -203,7 +276,7 @@ export default function ProfileScreen() {
       `已登录：${chargeUser?.nickname || '湖工后勤生活服务'}\n钱包余额 ¥${Number(chargeBalance || 0).toFixed(2)}`,
       [
         { text: '取消', style: 'cancel' },
-        { text: '去充电页', onPress: () => router.push('/(tabs)/charge') },
+        { text: '去生活页', onPress: () => router.push({ pathname: '/(tabs)/life', params: { segment: 'charge' } }) },
         {
           text: '退出登录',
           style: 'destructive',
@@ -250,11 +323,14 @@ export default function ProfileScreen() {
             void Promise.all([
               logout(),
               logoutQzhq(),
+              logoutLife798(),
+              ujingLogout(),
+              shLogout(),
               logoutHbeu(),
               logoutEhall(),
               logoutCharge(),
               saveLibraryLogin(false),
-            ]).then(() => router.replace('/(tabs)/timetable'))
+            ]).then(() => router.replace('/timetable'))
           },
         },
       ],
@@ -287,10 +363,13 @@ export default function ProfileScreen() {
     }
   }
 
+  const hotwaterLogged = Boolean(qzhq || life798)
+  const laundryLogged = Boolean(ujingSession || shSession)
   const accountCount =
     (hbeu || ehallLogged ? 1 : 0) +
-    (qzhq ? 1 : 0) +
     (chargeToken ? 1 : 0) +
+    (hotwaterLogged ? 1 : 0) +
+    (laundryLogged ? 1 : 0) +
     (libraryLogged ? 1 : 0)
 
   const modeLabel =
@@ -341,15 +420,26 @@ export default function ProfileScreen() {
       onPress: manageCharge,
     },
     {
-      key: 'qzhq',
+      key: 'hotwater',
       icon: Droplets,
-      label: '趣智热水',
-      sub: qzhq ? `已登录 · ${maskPhone(qzhq.telPhone)}` : '宿舍热水 · 直饮水',
-      status: qzhq ? '管理' : '登录',
-      logged: Boolean(qzhq),
+      label: '热水',
+      sub: `趣智${qzhq ? '已登录' : '未登录'} · 慧生活798${life798 ? '已登录' : '未登录'}`,
+      status: hotwaterLogged ? '管理' : '登录',
+      logged: hotwaterLogged,
       color: colors.sky,
       bg: colors.skySoft,
-      onPress: manageQzhq,
+      onPress: () => setAccountSheet('hotwater'),
+    },
+    {
+      key: 'laundry',
+      icon: Shirt,
+      label: '洗衣账户',
+      sub: `U净${ujingSession ? '已登录' : '未登录'} · 社慧通${shSession ? '已登录' : '未登录'}`,
+      status: laundryLogged ? '管理' : '登录',
+      logged: laundryLogged,
+      color: colors.indigo,
+      bg: colors.indigoSoft,
+      onPress: () => setAccountSheet('laundry'),
     },
     {
       key: 'library',
@@ -395,49 +485,56 @@ export default function ProfileScreen() {
   ]
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <StatusBar style="light" />
+    <View style={[styles.root, { backgroundColor: 'transparent' }]}>
+      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
       <ScrollView
-        contentContainerStyle={{ paddingBottom: insets.bottom + 96 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 108 }}
         showsVerticalScrollIndicator={false}
       >
-        <LinearGradient
-          colors={colors.hero}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.hero, { paddingTop: insets.top + 18 }]}
-        >
-          <View style={styles.heroBlob} />
-          <View style={styles.heroTop}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>{(student?.name ?? '湖').slice(0, 1)}</Text>
+        <View style={[styles.profileHeader, { paddingTop: insets.top + 6 }]}>
+          <View style={styles.profileHeaderTop}>
+            <View style={[styles.profileAvatar, { backgroundColor: colors.indigo }]}>
+              <Text style={[styles.profileAvatarText, { color: colors.onAccent }]}>
+                {(student?.name ?? '湖').slice(0, 1)}
+              </Text>
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.name}>{student?.name ?? '湖工访客'}</Text>
+              <Text style={[styles.profileName, { color: colors.text }]} numberOfLines={1}>
+                {student?.name ?? '湖工访客'}
+              </Text>
+              <Text style={[styles.profileSub, { color: colors.muted }]} numberOfLines={1}>
+                {student
+                  ? [student.studentId, student.college].filter(Boolean).join(' · ')
+                  : '登录后同步学籍与课表'}
+              </Text>
             </View>
-            <Pressable
-              onPress={() => router.push('/appearance')}
-              style={({ pressed }) => [styles.heroBtn, pressed && { opacity: 0.75 }]}
-            >
-              <Sun size={17} color="#fff" />
-            </Pressable>
+            <PressableScale onPress={() => router.push('/appearance')} hitSlop={6}>
+              <GlassSurface
+                blur={false}
+                style={styles.profileGlassBtn}
+                contentStyle={styles.profileGlassBtnContent}
+                intensity={16}
+              >
+                <Sun size={18} color={colors.indigo} />
+              </GlassSurface>
+            </PressableScale>
           </View>
-        </LinearGradient>
+        </View>
 
         <View style={styles.body}>
-          <View
+          <Animated.View
+            layout={LinearTransition.springify().damping(30).stiffness(220).mass(1)}
             style={[
               styles.listCard,
               { backgroundColor: colors.surface, borderColor: colors.line },
             ]}
           >
-            <Pressable
+            <PressableScale
               onPress={() => setInfoOpen((open) => !open)}
-              style={({ pressed }) => [
+              style={[
                 styles.row,
                 !infoOpen && styles.rowLast,
                 { borderBottomColor: colors.line },
-                pressed && { opacity: 0.7 },
               ]}
             >
               <View style={[styles.rowIcon, { backgroundColor: colors.indigoSoft }]}>
@@ -456,9 +553,13 @@ export default function ProfileScreen() {
               ) : (
                 <ChevronDown size={16} color={colors.subtle} />
               )}
-            </Pressable>
+            </PressableScale>
             {infoOpen ? (
-              <View style={{ paddingBottom: 4 }}>
+              <Animated.View
+                entering={FadeIn.duration(160)}
+                exiting={FadeOut.duration(120)}
+                style={{ paddingBottom: 4 }}
+              >
                 {infoRows.map(([label, value], index, rows) => (
                   <View
                     key={label}
@@ -474,53 +575,60 @@ export default function ProfileScreen() {
                     </Text>
                   </View>
                 ))}
-              </View>
+              </Animated.View>
             ) : null}
-          </View>
+          </Animated.View>
 
           <View style={styles.groupHead}>
             <Text style={styles.groupTitle}>校园账户与服务</Text>
-            <Text style={styles.groupMeta}>{accountCount}/4 已连接</Text>
+            <Text style={styles.groupMeta}>{accountCount}/5 已连接</Text>
           </View>
-          <View style={styles.accountGrid}>
-            {accounts.map((item) => {
+          <View
+            style={[
+              styles.listCard,
+              { backgroundColor: colors.surface, borderColor: colors.line },
+            ]}
+          >
+            {accounts.map((item, index) => {
               const Icon = item.icon
               return (
-                <Pressable
+                <PressableScale
                   key={item.key}
                   onPress={item.onPress}
-                  style={({ pressed }) => [
-                    styles.accountCard,
-                    { backgroundColor: colors.surface, borderColor: colors.line },
-                    pressed && { opacity: 0.85, transform: [{ scale: 0.98 }] },
+                  style={[
+                    styles.row,
+                    index === accounts.length - 1 && styles.rowLast,
+                    { borderBottomColor: colors.line },
                   ]}
                 >
-                  <View style={styles.accountTop}>
-                    <View style={[styles.accountIcon, { backgroundColor: item.bg }]}>
-                      <Icon size={15} color={item.color} />
-                    </View>
-                    <Text style={styles.accountLabel} numberOfLines={1}>
-                      {item.label}
+                  <View style={[styles.rowIcon, { backgroundColor: item.bg }]}>
+                    <Icon size={15} color={item.color} />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.rowLabel}>{item.label}</Text>
+                    <Text style={styles.rowSub} numberOfLines={1}>
+                      {item.sub}
                     </Text>
                   </View>
-                  <Text style={styles.accountSub} numberOfLines={1}>
-                    {item.sub}
-                  </Text>
-                  <View style={styles.accountActionRow}>
+                  <View
+                    style={[
+                      styles.accountStatusPill,
+                      {
+                        backgroundColor: item.logged ? colors.greenSoft : colors.surfaceAlt,
+                      },
+                    ]}
+                  >
                     <Text
                       style={[
                         styles.accountAction,
-                        { color: item.logged ? item.color : colors.muted },
+                        { color: item.logged ? colors.green : colors.muted },
                       ]}
                     >
                       {item.status}
                     </Text>
-                    <ChevronRight
-                      size={11}
-                      color={item.logged ? item.color : colors.subtle}
-                    />
                   </View>
-                </Pressable>
+                  <ChevronRight size={15} color={colors.subtle} />
+                </PressableScale>
               )
             })}
           </View>
@@ -532,9 +640,9 @@ export default function ProfileScreen() {
               { backgroundColor: colors.surface, borderColor: colors.line },
             ]}
           >
-            <Pressable
+            <PressableScale
               onPress={() => setShowPicker(true)}
-              style={({ pressed }) => [styles.row, { borderBottomColor: colors.line }, pressed && { opacity: 0.7 }]}
+              style={[styles.row, { borderBottomColor: colors.line },]}
             >
               <View style={[styles.rowIcon, { backgroundColor: colors.indigoSoft }]}>
                 <CalendarDays size={15} color={colors.indigo} />
@@ -546,11 +654,11 @@ export default function ProfileScreen() {
                 </Text>
               </View>
               <ChevronRight size={15} color={colors.subtle} />
-            </Pressable>
+            </PressableScale>
 
-            <Pressable
+            <PressableScale
               onPress={() => router.push('/schedule')}
-              style={({ pressed }) => [styles.row, { borderBottomColor: colors.line }, pressed && { opacity: 0.7 }]}
+              style={[styles.row, { borderBottomColor: colors.line },]}
             >
               <View style={[styles.rowIcon, { backgroundColor: colors.skySoft }]}>
                 <Clock3 size={15} color={colors.sky} />
@@ -562,7 +670,7 @@ export default function ProfileScreen() {
                 </Text>
               </View>
               <ChevronRight size={15} color={colors.subtle} />
-            </Pressable>
+            </PressableScale>
 
             <View style={[styles.row, { borderBottomColor: colors.line }]}>
               <View style={[styles.rowIcon, { backgroundColor: colors.indigoSoft }]}>
@@ -580,7 +688,7 @@ export default function ProfileScreen() {
                       : '登录办事大厅后自动同步课表'}
                 </Text>
               </View>
-              <Pressable
+              <PressableScale
                 onPress={() => {
                   if (!ehallLogged) {
                     router.push('/hbeu-login')
@@ -588,16 +696,15 @@ export default function ProfileScreen() {
                   }
                   if (!ehallSyncing) syncEhallTimetable()
                 }}
-                style={({ pressed }) => [
+                style={[
                   styles.smallBtn,
                   { backgroundColor: colors.indigoSoft },
-                  pressed && { opacity: 0.65 },
                 ]}
               >
                 <Text style={[styles.smallBtnText, { color: colors.indigo }]}>
                   {ehallSyncing ? '同步中' : ehallLogged ? '同步' : '去登录'}
                 </Text>
-              </Pressable>
+              </PressableScale>
             </View>
 
             <View style={[styles.row, styles.rowLast]}>
@@ -610,12 +717,9 @@ export default function ProfileScreen() {
                   启动时通过办事大厅登录态自动更新
                 </Text>
               </View>
-              <Switch
+              <AnimatedSwitch
                 value={autoSync}
                 onValueChange={setAutoSync}
-                trackColor={{ false: colors.line, true: colors.indigo }}
-                thumbColor={colors.onAccent}
-                ios_backgroundColor={colors.line}
                 accessibilityLabel="自动同步课表"
               />
             </View>
@@ -628,13 +732,12 @@ export default function ProfileScreen() {
               { backgroundColor: colors.surface, borderColor: colors.line },
             ]}
           >
-            <Pressable
+            <PressableScale
               onPress={() => router.push('/appearance')}
-              style={({ pressed }) => [
+              style={[
                 styles.row,
                 styles.rowLast,
                 { borderBottomColor: colors.line },
-                pressed && { opacity: 0.7 },
               ]}
             >
               <View style={[styles.rowIcon, { backgroundColor: colors.indigoSoft }]}>
@@ -652,7 +755,7 @@ export default function ProfileScreen() {
                 <View style={[styles.themeDot, { backgroundColor: colors.green }]} />
               </View>
               <ChevronRight size={15} color={colors.subtle} />
-            </Pressable>
+            </PressableScale>
           </View>
 
           <Text style={styles.groupTitle}>协议与隐私</Text>
@@ -665,14 +768,13 @@ export default function ProfileScreen() {
             {menuRows.map((item, index) => {
               const Icon = item.icon
               return (
-                <Pressable
+                <PressableScale
                   key={item.key}
                   onPress={item.onPress}
-                  style={({ pressed }) => [
+                  style={[
                     styles.row,
                     index === menuRows.length - 1 && styles.rowLast,
                     { borderBottomColor: colors.line },
-                    pressed && { opacity: 0.7 },
                   ]}
                 >
                   <View style={[styles.rowIcon, { backgroundColor: item.bg }]}>
@@ -685,7 +787,7 @@ export default function ProfileScreen() {
                     </Text>
                   </View>
                   <ChevronRight size={15} color={colors.subtle} />
-                </Pressable>
+                </PressableScale>
               )
             })}
           </View>
@@ -698,35 +800,109 @@ export default function ProfileScreen() {
             ]}
           >
             <View style={[styles.row, { borderBottomColor: colors.line }]}>
-              <View style={[styles.rowIcon, { backgroundColor: colors.amber + '22' }]}>
-                <Download size={15} color={colors.amber} />
-              </View>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={styles.rowLabel}>
-                  {APP_NAME} v{version.name}（{version.code}）
-                </Text>
-                <Text style={styles.rowSub} numberOfLines={1}>
-                  {update.checking
-                    ? '正在检查更新…'
-                    : available && latest
-                      ? `发现新版本 v${latest.versionName}`
-                      : update.error
-                        ? '暂时无法检查更新'
-                        : '已是最新版本'}
-                </Text>
-              </View>
-              <Pressable
+              <PressableScale
+                onPress={handleVersionTap}
+                onLongPress={handleVersionLongPress}
+                delayLongPress={5000}
+                style={styles.versionTapArea}
+              >
+                <View style={[styles.rowIcon, { backgroundColor: colors.amber + '22' }]}>
+                  <Download size={15} color={colors.amber} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.rowLabel}>
+                    {APP_NAME} v{version.name}（{version.code}）
+                  </Text>
+                  <Text style={styles.rowSub} numberOfLines={1}>
+                    {update.checking
+                      ? '正在检查更新…'
+                      : available && latest
+                        ? `发现新版本 v${latest.versionName}`
+                        : update.error
+                          ? '暂时无法检查更新'
+                          : IS_TEST_BUILD
+                            ? '已是最新测试版'
+                            : '已是最新版本'}
+                  </Text>
+                </View>
+              </PressableScale>
+              <PressableScale
                 onPress={() => void update.check()}
                 disabled={update.checking || update.downloading}
-                style={({ pressed }) => [
+                style={[
                   styles.smallBtn,
                   { backgroundColor: colors.amber + '22' },
-                  (update.checking || update.downloading || pressed) && { opacity: 0.6 },
+                  (update.checking || update.downloading) && { opacity: 0.6 },
                 ]}
               >
                 <Text style={[styles.smallBtnText, { color: colors.amber }]}>检查更新</Text>
-              </Pressable>
+              </PressableScale>
             </View>
+
+            {adminLogin ? (
+              <PressableScale
+                onPress={() => router.push('/announcement-admin')}
+                style={[styles.row, { borderBottomColor: colors.line }]}
+              >
+                <View style={[styles.rowIcon, { backgroundColor: colors.indigoSoft }]}>
+                  <Megaphone size={15} color={colors.indigo} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.rowLabel}>公告发布后台</Text>
+                  <Text style={styles.rowSub} numberOfLines={1}>
+                    已验证管理员 · {adminLogin} · 仅本机可见
+                  </Text>
+                </View>
+                <ChevronRight size={15} color={colors.subtle} />
+              </PressableScale>
+            ) : null}
+
+            <PressableScale
+              onPress={() => {
+                void Linking.openURL(PROJECT_URL).catch(() => {
+                  appAlert('无法打开链接', '请检查网络后重试，或手动访问 GitHub 搜索 Hiroshi2233/hugongtong。')
+                })
+              }}
+              style={[
+                styles.row,
+                { borderBottomColor: colors.line },
+              ]}
+            >
+              <View style={[styles.rowIcon, { backgroundColor: colors.greenSoft }]}>
+                <FolderGit2 size={15} color={colors.green} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.rowLabel}>项目主页</Text>
+                <Text style={styles.rowSub} numberOfLines={1}>
+                  GitHub 开源仓库 · Hiroshi2233/hugongtong
+                </Text>
+              </View>
+              <ChevronRight size={15} color={colors.subtle} />
+            </PressableScale>
+
+            <PressableScale
+              onPress={() => {
+                void Clipboard.setStringAsync('hiroshi233@foxmail.com')
+                  .then(() => appAlert('已复制', '作者邮箱 hiroshi233@foxmail.com 已复制到剪贴板。'))
+                  .catch(() => appAlert('复制失败', '请稍后重试。'))
+              }}
+              style={[
+                styles.row,
+                { borderBottomColor: colors.line },
+              ]}
+            >
+              <View style={[styles.rowIcon, { backgroundColor: colors.amber + '22' }]}>
+                <Mail size={15} color={colors.amber} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.rowLabel}>联系方式</Text>
+                <Text style={styles.rowSub} numberOfLines={1}>
+                  hiroshi233@foxmail.com · 点击复制
+                </Text>
+              </View>
+              <ChevronRight size={15} color={colors.subtle} />
+            </PressableScale>
+
 
             {available && latest ? (
               <View style={[styles.updateBox, { borderBottomColor: colors.line }]}>
@@ -752,30 +928,28 @@ export default function ProfileScreen() {
                     <Text style={styles.progressText}>正在下载 {update.progress}%</Text>
                   </View>
                 ) : (
-                  <Pressable
+                  <PressableScale
                     onPress={install}
-                    style={({ pressed }) => [
+                    style={[
                       styles.updateBtn,
                       { backgroundColor: colors.indigo },
-                      pressed && { opacity: 0.82 },
                     ]}
                   >
                     <Download size={14} color={colors.onAccent} />
                     <Text style={[styles.updateBtnText, { color: colors.onAccent }]}>
                       下载并安装更新
                     </Text>
-                  </Pressable>
+                  </PressableScale>
                 )}
               </View>
             ) : null}
 
-            <Pressable
+            <PressableScale
               onPress={clearCache}
               disabled={clearingCache}
-              style={({ pressed }) => [
+              style={[
                 styles.row,
-                { borderBottomColor: colors.line },
-                (pressed || clearingCache) && { opacity: 0.6 },
+                { borderBottomColor: colors.line }
               ]}
             >
               <View style={[styles.rowIcon, { backgroundColor: colors.skySoft }]}>
@@ -792,15 +966,14 @@ export default function ProfileScreen() {
                 </Text>
               </View>
               <ChevronRight size={15} color={colors.subtle} />
-            </Pressable>
+            </PressableScale>
 
-            <Pressable
+            <PressableScale
               onPress={confirmLogout}
-              style={({ pressed }) => [
+              style={[
                 styles.row,
                 styles.rowLast,
                 { borderBottomColor: colors.line },
-                pressed && { opacity: 0.7 },
               ]}
             >
               <View style={[styles.rowIcon, { backgroundColor: colors.redSoft }]}>
@@ -813,8 +986,45 @@ export default function ProfileScreen() {
                 </Text>
               </View>
               <ChevronRight size={15} color={colors.subtle} />
-            </Pressable>
+            </PressableScale>
           </View>
+
+          {!donation.hidden ? (
+            <View
+              style={[
+                styles.listCard,
+                { marginTop: 10, backgroundColor: colors.surface, borderColor: colors.line },
+              ]}
+            >
+              <PressableScale
+                onPress={() => {
+                  if (!donation.url) {
+                    appAlert('暂未配置链接', '管理员尚未配置捐助链接。')
+                    return
+                  }
+                  void Linking.openURL(donation.url).catch(() => {
+                    appAlert('无法打开链接', '请检查网络后重试。')
+                  })
+                }}
+                style={[
+                  styles.row,
+                  styles.rowLast,
+                  { borderBottomColor: colors.line },
+                ]}
+              >
+                <View style={[styles.rowIcon, { backgroundColor: colors.amber + '22' }]}>
+                  <HeartHandshake size={15} color={colors.amber} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.rowLabel}>{donation.text || '捐助开发者'}</Text>
+                  <Text style={styles.rowSub} numberOfLines={1}>
+                    支持开发者继续维护与更新
+                  </Text>
+                </View>
+                <ChevronRight size={15} color={colors.subtle} />
+              </PressableScale>
+            </View>
+          ) : null}
 
           {showPicker ? (
             <DateTimePicker
@@ -833,6 +1043,181 @@ export default function ProfileScreen() {
           </View>
         </View>
       </ScrollView>
+
+      <Sheet
+        visible={accountSheet !== null}
+        onClose={() => setAccountSheet(null)}
+        title={accountSheet === 'hotwater' ? '热水账户' : '洗衣账户'}
+        subtitle={
+          accountSheet === 'hotwater'
+            ? '包含趣智热水与慧生活798，可分别登录、进入或退出'
+            : '包含 U净洗衣与社慧通洗衣，可分别登录、进入或退出'
+        }
+      >
+        <AccountRow
+          icon={Droplets}
+          color={colors.sky}
+          bg={colors.skySoft}
+          title="趣智热水"
+          subtitle={qzhq ? `已登录 ${maskPhone(qzhq.telPhone)}` : '未登录 · 宿舍热水 / 直饮水'}
+          logged={Boolean(qzhq)}
+          show={accountSheet === 'hotwater'}
+          onOpen={() => {
+            setAccountSheet(null)
+            void setUtilityProvider('qzhq')
+            router.push({ pathname: '/(tabs)/life', params: { segment: 'water' } })
+          }}
+          onLogout={() => {
+            appAlert('退出趣智热水', '退出后将无法控制热水表与饮水机，设备绑定仍会保留。', [
+              { text: '取消', style: 'cancel' },
+              {
+                text: '退出登录',
+                style: 'destructive',
+                onPress: () => {
+                  void logoutQzhq()
+                  setAccountSheet(null)
+                },
+              },
+            ])
+          }}
+        />
+        <AccountRow
+          icon={Droplets}
+          color={colors.indigo}
+          bg={colors.indigoSoft}
+          title="慧生活798"
+          subtitle={life798 ? `已登录 ${maskPhone(life798.phone)}` : '未登录 · 洗浴 / 饮水'}
+          logged={Boolean(life798)}
+          show={accountSheet === 'hotwater'}
+          onOpen={() => {
+            setAccountSheet(null)
+            void setUtilityProvider('life798')
+            router.push({ pathname: '/(tabs)/life', params: { segment: 'water' } })
+          }}
+          onLogout={() => {
+            appAlert('退出慧生活798', '退出后钱包余额、设备状态与消费记录将不再显示，可随时重新登录。', [
+              { text: '取消', style: 'cancel' },
+              {
+                text: '退出登录',
+                style: 'destructive',
+                onPress: () => {
+                  void logoutLife798()
+                  setAccountSheet(null)
+                },
+              },
+            ])
+          }}
+        />
+        <AccountRow
+          icon={WashingMachine}
+          color={colors.indigo}
+          bg={colors.indigoSoft}
+          title="U净洗衣"
+          subtitle={ujingSession ? `已登录 ${maskPhone(ujingSession.mobile)}` : '未登录 · 支付宝付款'}
+          logged={Boolean(ujingSession)}
+          show={accountSheet === 'laundry'}
+          onOpen={() => {
+            setAccountSheet(null)
+            void setLaundryProvider('ujing')
+            router.push({ pathname: '/(tabs)/life', params: { segment: 'charge' } })
+          }}
+          onLogout={() => {
+            appAlert('退出 U净登录', '退出后将清除本机保存的 U净登录态与未完成订单记录。', [
+              { text: '取消', style: 'cancel' },
+              {
+                text: '退出登录',
+                style: 'destructive',
+                onPress: () => {
+                  void ujingLogout()
+                  setAccountSheet(null)
+                },
+              },
+            ])
+          }}
+        />
+        <AccountRow
+          icon={Shirt}
+          color={colors.sky}
+          bg={colors.skySoft}
+          title="社慧通洗衣"
+          subtitle={shSession ? `已登录 ${maskPhone(shSession.phone)}` : '未登录 · 钱包余额支付'}
+          logged={Boolean(shSession)}
+          show={accountSheet === 'laundry'}
+          onOpen={() => {
+            setAccountSheet(null)
+            void setLaundryProvider('shehuitong')
+            router.push({ pathname: '/(tabs)/life', params: { segment: 'charge' } })
+          }}
+          onLogout={() => {
+            appAlert('退出社慧通登录', '退出后将清除本机保存的社慧通 Cookie 与当前订单记录。', [
+              { text: '取消', style: 'cancel' },
+              {
+                text: '退出登录',
+                style: 'destructive',
+                onPress: () => {
+                  void shLogout()
+                  setAccountSheet(null)
+                },
+              },
+            ])
+          }}
+        />
+      </Sheet>
+    </View>
+  )
+}
+
+function AccountRow({
+  icon: Icon,
+  color,
+  bg,
+  title,
+  subtitle,
+  logged,
+  show,
+  onOpen,
+  onLogout,
+}: {
+  icon: typeof Droplets
+  color: string
+  bg: string
+  title: string
+  subtitle: string
+  logged: boolean
+  show: boolean
+  onOpen: () => void
+  onLogout: () => void
+}) {
+  const { colors } = useTheme()
+  const styles = useStyles()
+  if (!show) return null
+  return (
+    <View style={[styles.accountSheetRow, { borderColor: colors.line, backgroundColor: colors.surfaceAlt }]}>
+      <View style={[styles.rowIcon, { backgroundColor: bg }]}>
+        <Icon size={15} color={color} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={styles.rowLabel}>{title}</Text>
+        <Text style={styles.rowSub} numberOfLines={1}>
+          {subtitle}
+        </Text>
+      </View>
+      <PressableScale
+        onPress={onOpen}
+        style={[styles.accountSheetBtn, { backgroundColor: colors.indigoSoft }]}
+      >
+        <Text style={[styles.accountSheetBtnText, { color: colors.indigo }]}>
+          {logged ? '进入' : '去登录'}
+        </Text>
+      </PressableScale>
+      {logged ? (
+        <PressableScale
+          onPress={onLogout}
+          style={[styles.accountSheetBtn, { backgroundColor: colors.redSoft }]}
+        >
+          <Text style={[styles.accountSheetBtnText, { color: colors.red }]}>退出</Text>
+        </PressableScale>
+      ) : null}
     </View>
   )
 }
@@ -840,11 +1225,20 @@ export default function ProfileScreen() {
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
     root: { flex: 1 },
+    profileHeader: { paddingHorizontal: 16 },
+    profileHeaderTop: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 14 },
+    profileAvatar: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
+    profileAvatarText: { fontFamily: 'serif', fontSize: 21, fontWeight: '800' },
+    profileName: { fontFamily: 'serif', fontSize: 24, lineHeight: 30, fontWeight: '700', letterSpacing: -0.4 },
+    profileSub: { marginTop: 3, fontSize: 11, lineHeight: 15, fontWeight: '500' },
+    profileGlassBtn: { width: 42, height: 42, borderRadius: 21 },
+    profileGlassBtnContent: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     hero: {
+      marginHorizontal: 12,
       paddingHorizontal: 16,
-      paddingBottom: 42,
-      borderBottomLeftRadius: 30,
-      borderBottomRightRadius: 30,
+      paddingBottom: 20,
+      borderRadius: 26,
+      boxShadow: '0px 10px 18px rgba(0,0,0,0.24)',
       overflow: 'hidden',
       position: 'relative',
     },
@@ -876,7 +1270,7 @@ function createStyles(colors: ThemeColors) {
       justifyContent: 'center',
       backgroundColor: 'rgba(255,255,255,0.16)',
     },
-    body: { paddingHorizontal: 14, marginTop: -24 },
+    body: { paddingHorizontal: 14, marginTop: 12 },
     groupHead: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -889,22 +1283,20 @@ function createStyles(colors: ThemeColors) {
       marginTop: 16,
       marginBottom: 8,
       marginLeft: 3,
-      color: colors.muted,
-      fontSize: 10.5,
-      fontWeight: '800',
+      color: colors.text,
+      fontFamily: 'serif',
+      fontSize: 18,
+      lineHeight: 23,
+      fontWeight: '700',
     },
-    groupMeta: { color: colors.muted, fontSize: 9, fontWeight: '700' },
+    groupMeta: { color: colors.muted, fontFamily: 'sans-serif-medium', fontSize: 11, fontWeight: '600' },
     accountGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 9 },
     accountCard: {
       width: '48.6%',
       borderRadius: 19,
       borderWidth: StyleSheet.hairlineWidth,
       padding: 12,
-      shadowColor: colors.shadow,
-      shadowOpacity: 0.05,
-      shadowRadius: 12,
-      shadowOffset: { width: 0, height: 5 },
-      elevation: 2,
+      boxShadow: '0px 5px 12px rgba(0,0,0,0.05)',
     },
     accountTop: { flexDirection: 'row', alignItems: 'center', gap: 7 },
     accountIcon: {
@@ -914,19 +1306,33 @@ function createStyles(colors: ThemeColors) {
       alignItems: 'center',
       justifyContent: 'center',
     },
-    accountLabel: { flex: 1, color: colors.text, fontSize: 11, fontWeight: '800' },
-    accountSub: { marginTop: 8, color: colors.muted, fontSize: 8.5 },
+    accountLabel: { flex: 1, color: colors.text, fontFamily: 'sans-serif-medium', fontSize: 12.5, fontWeight: '700' },
+    accountSub: { marginTop: 7, color: colors.muted, fontFamily: 'sans-serif', fontSize: 10 },
     accountActionRow: { flexDirection: 'row', alignItems: 'center', gap: 1, marginTop: 5 },
-    accountAction: { fontSize: 8.5, fontWeight: '800' },
+    accountAction: { fontFamily: 'sans-serif-medium', fontSize: 10, fontWeight: '700' },
+    accountStatusPill: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999 },
+    accountSheetRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      padding: 10,
+      borderRadius: 15,
+      borderWidth: 1,
+      marginTop: 8,
+    },
+    accountSheetBtn: {
+      paddingHorizontal: 9,
+      height: 28,
+      borderRadius: 9,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    accountSheetBtnText: { fontFamily: 'sans-serif-medium', fontSize: 10.5, fontWeight: '700' },
     listCard: {
       borderRadius: 20,
       borderWidth: StyleSheet.hairlineWidth,
       paddingHorizontal: 13,
-      shadowColor: colors.shadow,
-      shadowOpacity: 0.04,
-      shadowRadius: 10,
-      shadowOffset: { width: 0, height: 4 },
-      elevation: 1,
+      boxShadow: '0px 4px 10px rgba(0,0,0,0.04)',
     },
     row: {
       flexDirection: 'row',
@@ -943,8 +1349,15 @@ function createStyles(colors: ThemeColors) {
       alignItems: 'center',
       justifyContent: 'center',
     },
-    rowLabel: { color: colors.text, fontSize: 11, fontWeight: '800' },
-    rowSub: { marginTop: 2, color: colors.muted, fontSize: 8.5, lineHeight: 13 },
+    versionTapArea: {
+      flex: 1,
+      minWidth: 0,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    rowLabel: { color: colors.text, fontFamily: 'sans-serif-medium', fontSize: 13, fontWeight: '700' },
+    rowSub: { marginTop: 2, color: colors.muted, fontFamily: 'sans-serif', fontSize: 10.5, lineHeight: 15 },
     infoRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -954,8 +1367,8 @@ function createStyles(colors: ThemeColors) {
       borderBottomWidth: StyleSheet.hairlineWidth,
     },
     infoRowLast: { borderBottomWidth: 0 },
-    infoLabel: { color: colors.muted, fontSize: 10 },
-    infoValue: { flex: 1, textAlign: 'right', color: colors.text, fontSize: 10, fontWeight: '600' },
+    infoLabel: { color: colors.muted, fontFamily: 'sans-serif', fontSize: 11.5 },
+    infoValue: { flex: 1, textAlign: 'right', color: colors.text, fontFamily: 'sans-serif-medium', fontSize: 12, fontWeight: '600' },
     smallBtn: {
       paddingHorizontal: 10,
       height: 28,
@@ -963,19 +1376,19 @@ function createStyles(colors: ThemeColors) {
       alignItems: 'center',
       justifyContent: 'center',
     },
-    smallBtnText: { fontSize: 9, fontWeight: '800' },
+    smallBtnText: { fontFamily: 'sans-serif-medium', fontSize: 10.5, fontWeight: '700' },
     themeDots: { flexDirection: 'row', gap: 4, marginRight: 5 },
     themeDot: { width: 12, height: 12, borderRadius: 6, borderWidth: StyleSheet.hairlineWidth },
     updateBox: {
       paddingVertical: 11,
       borderBottomWidth: StyleSheet.hairlineWidth,
     },
-    updateTitle: { color: colors.text, fontSize: 10.5, fontWeight: '800' },
-    updateNote: { marginTop: 4, color: colors.muted, fontSize: 8.5, lineHeight: 14 },
+    updateTitle: { color: colors.text, fontFamily: 'sans-serif-medium', fontSize: 13, fontWeight: '700' },
+    updateNote: { marginTop: 4, color: colors.muted, fontFamily: 'sans-serif', fontSize: 10.5, lineHeight: 15 },
     downloadBox: { marginTop: 9 },
     progressTrack: { height: 6, borderRadius: 3, overflow: 'hidden' },
     progressBar: { height: '100%', borderRadius: 3 },
-    progressText: { marginTop: 5, color: colors.muted, fontSize: 8.5 },
+    progressText: { marginTop: 5, color: colors.muted, fontFamily: 'sans-serif', fontSize: 10.5 },
     updateBtn: {
       marginTop: 9,
       height: 36,
@@ -985,7 +1398,7 @@ function createStyles(colors: ThemeColors) {
       justifyContent: 'center',
       gap: 6,
     },
-    updateBtnText: { fontSize: 10, fontWeight: '800' },
+    updateBtnText: { fontFamily: 'sans-serif-medium', fontSize: 11.5, fontWeight: '700' },
     footer: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -993,11 +1406,21 @@ function createStyles(colors: ThemeColors) {
       gap: 6,
       marginTop: 18,
     },
-    footerText: { color: colors.subtle, fontSize: 8.5 },
+    footerText: { color: colors.subtle, fontFamily: 'sans-serif', fontSize: 10.5 },
   })
 }
 
 function useStyles() {
   const { colors } = useTheme()
   return useMemo(() => createStyles(colors), [colors])
+}
+
+const ProfileScreenMemo = memo(ProfileScreen)
+
+export default function ProfileTabScreen() {
+  return (
+    <TabBlurTarget name="profile">
+      <ProfileScreenMemo />
+    </TabBlurTarget>
+  )
 }

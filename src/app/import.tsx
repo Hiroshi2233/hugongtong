@@ -1,11 +1,11 @@
 import { useMemo } from 'react'
+import { PressableScale } from '../components/PressableScale'
 import { router } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { ChevronLeft, CloudDownload, ShieldCheck, Smartphone } from 'lucide-react-native'
 import {
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -46,13 +46,13 @@ export default function ImportScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.head}>
-          <Pressable
+          <PressableScale
             onPress={() => router.back()}
             hitSlop={10}
             style={styles.backButton}
           >
             <ChevronLeft size={21} color={colors.text} />
-          </Pressable>
+          </PressableScale>
           <View style={styles.headIcon}>
             <CloudDownload size={23} color={colors.indigo} />
           </View>
@@ -157,23 +157,21 @@ function createStyles(colors: ThemeColors) {
     title: {
       color: colors.text,
       fontSize: 22,
+      fontFamily: 'serif',
       fontWeight: '800',
     },
     subtitle: {
       marginTop: 3,
       color: colors.muted,
       fontSize: 10,
+      fontFamily: 'serif',
       lineHeight: 15,
     },
     card: {
       padding: 17,
       borderRadius: 20,
       backgroundColor: colors.surface,
-      shadowColor: colors.shadow,
-      shadowOpacity: 0.06,
-      shadowRadius: 20,
-      shadowOffset: { width: 0, height: 10 },
-      elevation: 3,
+      boxShadow: '0px 10px 20px rgba(46,36,22,0.06)',
     },
     statusCard: {
       marginTop: 12,
@@ -196,10 +194,12 @@ function createStyles(colors: ThemeColors) {
     statusLabel: {
       color: colors.muted,
       fontSize: 10.5,
+      fontFamily: 'sans-serif-medium',
     },
     statusValue: {
       color: colors.text,
       fontSize: 10.5,
+      fontFamily: 'sans-serif-medium',
       fontWeight: '600',
     },
     stepsCard: {
@@ -227,12 +227,14 @@ function createStyles(colors: ThemeColors) {
     stepIndexText: {
       color: colors.indigo,
       fontSize: 9.5,
+      fontFamily: 'sans-serif',
       fontWeight: '800',
     },
     stepText: {
       flex: 1,
       color: colors.muted,
       fontSize: 10,
+      fontFamily: 'sans-serif',
       lineHeight: 15,
     },
     note: {
@@ -246,6 +248,7 @@ function createStyles(colors: ThemeColors) {
       flex: 1,
       color: colors.subtle,
       fontSize: 9,
+      fontFamily: 'sans-serif-medium',
       lineHeight: 15,
     },
   })

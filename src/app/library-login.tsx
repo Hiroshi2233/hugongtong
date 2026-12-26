@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { PressableScale } from '../components/PressableScale'
 import { router } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import {
@@ -12,7 +13,6 @@ import {
 } from 'lucide-react-native'
 import {
   ActivityIndicator,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -28,6 +28,12 @@ import {
   LIBRARY_USER_AGENT,
   saveLibraryLogin,
 } from '../services/library'
+
+// The Chaoxing CAS landing page (/login_auth/...) is an empty "跳转中..." page whose
+// own script throws before redirecting when firstReferer is empty. Drive it ourselves.
+function isChaoxingSsoBridgeUrl(url: string): boolean {
+  return /^https?:\/\/lsp-s\.chaoxing\.com\/login_auth\//i.test(url)
+}
 
 function isLibraryLoggedUrl(url: string): boolean {
   if (!url) return false
@@ -45,7 +51,7 @@ function isLibraryLoggedUrl(url: string): boolean {
 }
 
 // Runs inside the libsp pages; reports once jwt/jwtHeader cookies really exist.
-const LIBSP_AUTH_PROBE_JS = `(function(){
+const LIBSP_AUTH_PROBE_JS = String.raw`(function(){
   try {
     if (!/^https?:\/\/[^/]*\.libsp\.com/i.test(location.href)) return;
     if (window.__hgtLibspProbe) return;
@@ -80,6 +86,24 @@ const LIBSP_AUTH_PROBE_JS = `(function(){
   } catch (e) {}
 })(); true;`
 
+// Runs after each load; reports when the WebView body is completely empty so we can
+// retry or show a retry UI instead of leaving the user on a blank white page.
+const BLANK_CHECK_JS = `(function(){
+  try {
+    var body = document.body;
+    var text = body ? String(body.innerText || body.textContent || '').trim() : '';
+    var controls = body
+      ? body.querySelectorAll('input,img,button,a,select,textarea,canvas,iframe,video,svg').length
+      : 0;
+    var blank = !body || (text.length < 4 && controls === 0);
+    window.ReactNativeWebView.postMessage(JSON.stringify({
+      type: 'hgt-blank-check',
+      blank: !!blank,
+      url: location.href,
+    }));
+  } catch (e) {}
+})(); true;`
+
 export default function LibraryLoginScreen() {
   const { colors, mode } = useTheme()
   const styles = useStyles()
@@ -90,6 +114,10 @@ export default function LibraryLoginScreen() {
   const libspReadyRef = useRef(false)
   const bridgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const libspTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const blankTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const blankRetriesRef = useRef(0)
+  const ssoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const currentUrlRef = useRef('')
   const [stage, setStage] = useState<'guide' | 'web'>('guide')
   const [syncNote, setSyncNote] = useState('学校统一身份认证 · 手机版')
   const [loading, setLoading] = useState(true)
@@ -101,6 +129,8 @@ export default function LibraryLoginScreen() {
     return () => {
       if (bridgeTimerRef.current) clearTimeout(bridgeTimerRef.current)
       if (libspTimerRef.current) clearTimeout(libspTimerRef.current)
+      if (blankTimerRef.current) clearTimeout(blankTimerRef.current)
+      if (ssoTimerRef.current) clearTimeout(ssoTimerRef.current)
     }
   }, [])
 
@@ -109,6 +139,7 @@ export default function LibraryLoginScreen() {
     doneRef.current = true
     if (bridgeTimerRef.current) clearTimeout(bridgeTimerRef.current)
     if (libspTimerRef.current) clearTimeout(libspTimerRef.current)
+    if (ssoTimerRef.current) clearTimeout(ssoTimerRef.current)
     setSuccess(true)
     void saveLibraryLogin(true).then(() => {
       // Give the WebView a moment to finish persisting libsp cookies before leaving.
@@ -128,12 +159,57 @@ export default function LibraryLoginScreen() {
     webRef.current?.injectJavaScript(LIBSP_AUTH_PROBE_JS)
   }
 
+  const armChaoxingSsoDrive = (delay = 900) => {
+    if (ssoTimerRef.current) clearTimeout(ssoTimerRef.current)
+    const ssoTimer = setTimeout(() => {
+      ssoTimerRef.current = null
+      if (doneRef.current) return
+      webRef.current?.injectJavaScript(
+        `(function(){try{if(location.pathname.indexOf('/login_auth/')>=0){location.href=${JSON.stringify(
+          LIBRARY_LIBSP_BRIDGE_URL,
+        )};}}catch(e){}})(); true;`,
+      )
+      setSyncNote('正在完成统一身份认证…')
+    }, delay)
+    ssoTimerRef.current = ssoTimer
+  }
+
+  const scheduleBlankCheck = () => {
+    if (blankTimerRef.current) clearTimeout(blankTimerRef.current)
+    blankTimerRef.current = setTimeout(() => {
+      if (!doneRef.current) webRef.current?.injectJavaScript(BLANK_CHECK_JS)
+    }, 1200)
+  }
+
   const onWebMessage = (event: { nativeEvent: { data: string } }) => {
     if (doneRef.current) return
     try {
       const data = JSON.parse(event.nativeEvent.data || '{}') as {
         type?: string
         ok?: boolean
+        blank?: boolean
+        url?: string
+      }
+      if (data.type === 'hgt-blank-check') {
+        if (data.url && isChaoxingSsoBridgeUrl(data.url)) {
+          armChaoxingSsoDrive(150)
+          return
+        }
+        if (!data.blank) {
+          blankRetriesRef.current = 0
+          return
+        }
+        if (blankRetriesRef.current < 2) {
+          blankRetriesRef.current += 1
+          setError(null)
+          setLoading(true)
+          setSyncNote('页面显示异常，正在重新加载…')
+          webRef.current?.reload()
+        } else {
+          setLoading(false)
+          setError('统一身份认证页面未能正常显示，请点击“重新加载”重试。')
+        }
+        return
       }
       if (data.type !== 'hgt-libsp-auth' || !data.ok) return
       if (libspReadyRef.current) return
@@ -150,6 +226,12 @@ export default function LibraryLoginScreen() {
     setCanGoBack(Boolean(nav.canGoBack))
     if (doneRef.current) return
     const navUrl = nav.url || ''
+    if (navUrl) currentUrlRef.current = navUrl
+    if (!nav.loading && isChaoxingSsoBridgeUrl(navUrl)) {
+      setSyncNote('正在完成统一身份认证…')
+      armChaoxingSsoDrive(900)
+      return
+    }
     const onLibsp = /^https?:\/\/[^/]*\.libsp\.com/i.test(navUrl)
     if (!chaoxingDoneRef.current) {
       if (!nav.loading && isLibraryLoggedUrl(navUrl)) {
@@ -173,6 +255,8 @@ export default function LibraryLoginScreen() {
   }
 
   const openWeb = () => {
+    blankRetriesRef.current = 0
+    currentUrlRef.current = ''
     setError(null)
     setLoading(true)
     setStage('web')
@@ -193,7 +277,7 @@ export default function LibraryLoginScreen() {
           },
         ]}
       >
-        <Pressable
+        <PressableScale
           onPress={() => {
             if (stage === 'web' && canGoBack && webRef.current && !success) {
               webRef.current.goBack()
@@ -210,7 +294,7 @@ export default function LibraryLoginScreen() {
           style={styles.iconBtn}
         >
           <ArrowLeft size={20} color={colors.text} />
-        </Pressable>
+        </PressableScale>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={styles.title}>登录图书馆</Text>
           <Text style={styles.sub} numberOfLines={1}>
@@ -222,8 +306,9 @@ export default function LibraryLoginScreen() {
           </Text>
         </View>
         {stage === 'web' ? (
-          <Pressable
+          <PressableScale
             onPress={() => {
+              blankRetriesRef.current = 0
               setError(null)
               setLoading(true)
               webRef.current?.reload()
@@ -232,11 +317,11 @@ export default function LibraryLoginScreen() {
             style={styles.iconBtn}
           >
             <RefreshCw size={18} color={colors.text} />
-          </Pressable>
+          </PressableScale>
         ) : null}
-        <Pressable onPress={() => router.back()} hitSlop={10} style={styles.iconBtn}>
+        <PressableScale onPress={() => router.back()} hitSlop={10} style={styles.iconBtn}>
           <X size={19} color={colors.text} />
-        </Pressable>
+        </PressableScale>
       </View>
 
       {stage === 'guide' ? (
@@ -284,7 +369,7 @@ export default function LibraryLoginScreen() {
               </View>
             </View>
 
-            <Pressable
+            <PressableScale
               onPress={openWeb}
               style={({ pressed }) => [
                 styles.primaryBtn,
@@ -297,7 +382,7 @@ export default function LibraryLoginScreen() {
                 去统一身份认证登录
               </Text>
               <ChevronRight size={16} color={colors.onAccent} style={{ marginLeft: 'auto' }} />
-            </Pressable>
+            </PressableScale>
           </View>
 
           <View style={styles.tips}>
@@ -308,11 +393,11 @@ export default function LibraryLoginScreen() {
           </View>
         </ScrollView>
       ) : (
-        <View style={styles.webWrap}>
+        <View style={[styles.webWrap, { backgroundColor: '#FFFFFF' }]}>
           <WebView<Record<string, unknown>>
             ref={webRef}
             source={{ uri: LIBRARY_LOGIN_URL }}
-            style={{ flex: 1 }}
+            style={{ flex: 1, backgroundColor: '#FFFFFF' }}
             originWhitelist={['*']}
             userAgent={LIBRARY_USER_AGENT}
             javaScriptEnabled
@@ -330,7 +415,22 @@ export default function LibraryLoginScreen() {
             }}
             onLoadEnd={() => {
               setLoading(false)
-              if (chaoxingDoneRef.current && !doneRef.current) armLibspProbe()
+              if (doneRef.current) return
+              if (isChaoxingSsoBridgeUrl(currentUrlRef.current)) {
+                // 页面加载完成时同步登录请求已结束，稍后直接跳到 libsp 桥接地址。
+                setSyncNote('正在完成统一身份认证…')
+                armChaoxingSsoDrive(500)
+                return
+              }
+              if (chaoxingDoneRef.current) armLibspProbe()
+              scheduleBlankCheck()
+            }}
+            onHttpError={(event) => {
+              const status = event.nativeEvent.statusCode
+              if (status && status >= 400) {
+                setLoading(false)
+                setError(`统一身份认证服务返回异常（${status}），请稍后重试。`)
+              }
             }}
             onNavigationStateChange={onNavigation}
             onError={() => {
@@ -349,8 +449,9 @@ export default function LibraryLoginScreen() {
           {error ? (
             <View style={[styles.overlay, { backgroundColor: colors.background }]}>
               <Text style={[styles.errorText, { color: colors.red }]}>{error}</Text>
-              <Pressable
+              <PressableScale
                 onPress={() => {
+                  blankRetriesRef.current = 0
                   setError(null)
                   setLoading(true)
                   webRef.current?.reload()
@@ -358,7 +459,7 @@ export default function LibraryLoginScreen() {
                 style={[styles.retryBtn, { backgroundColor: colors.indigo }]}
               >
                 <Text style={[styles.retryText, { color: colors.onAccent }]}>重新加载</Text>
-              </Pressable>
+              </PressableScale>
             </View>
           ) : null}
           {success ? (
@@ -391,11 +492,7 @@ function createStyles(colors: ThemeColors) {
       borderRadius: 24,
       borderWidth: StyleSheet.hairlineWidth,
       padding: 18,
-      shadowColor: colors.shadow,
-      shadowOpacity: 0.07,
-      shadowRadius: 18,
-      shadowOffset: { width: 0, height: 8 },
-      elevation: 3,
+      boxShadow: '0px 8px 18px rgba(46,36,22,0.07)',
     },
     guideIcon: {
       width: 54,
@@ -410,6 +507,7 @@ function createStyles(colors: ThemeColors) {
       marginTop: 12,
       color: colors.text,
       fontSize: 18,
+      fontFamily: 'serif',
       fontWeight: '800',
       textAlign: 'center',
     },
@@ -418,6 +516,7 @@ function createStyles(colors: ThemeColors) {
       marginBottom: 15,
       color: colors.muted,
       fontSize: 10.5,
+      fontFamily: 'sans-serif-medium',
       lineHeight: 17,
       textAlign: 'center',
     },

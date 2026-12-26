@@ -1,4 +1,5 @@
 import { useMemo, useState, useSyncExternalStore } from 'react'
+import { PressableScale } from './PressableScale'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -161,7 +162,7 @@ function DialogCard({
           const isCancel = action.style === 'cancel'
           const isDanger = action.style === 'destructive'
           return (
-            <Pressable
+            <PressableScale
               key={action.key}
               onPress={action.onPress}
               style={({ pressed }) => [
@@ -183,7 +184,7 @@ function DialogCard({
               >
                 {action.label}
               </Text>
-            </Pressable>
+            </PressableScale>
           )
         })}
       </View>
@@ -397,11 +398,7 @@ function createDialogStyles(colors: ThemeColors) {
       padding: 22,
       borderRadius: 26,
       backgroundColor: colors.surface,
-      shadowColor: colors.shadow,
-      shadowOpacity: 0.24,
-      shadowRadius: 24,
-      shadowOffset: { width: 0, height: 10 },
-      elevation: 18,
+      boxShadow: '0px 10px 24px rgba(46,36,22,0.24)',
     },
     iconWrap: {
       width: 50,
@@ -414,6 +411,7 @@ function createDialogStyles(colors: ThemeColors) {
       marginTop: 13,
       color: colors.text,
       fontSize: 16,
+      fontFamily: 'serif',
       fontWeight: '800',
       textAlign: 'center',
     },
@@ -421,12 +419,14 @@ function createDialogStyles(colors: ThemeColors) {
       marginTop: 4,
       color: colors.subtle,
       fontSize: 9.5,
+      fontFamily: 'serif',
       textAlign: 'center',
     },
     message: {
       marginTop: 8,
       color: colors.muted,
       fontSize: 12,
+      fontFamily: 'sans-serif',
       lineHeight: 19,
       textAlign: 'center',
     },
@@ -439,6 +439,7 @@ function createDialogStyles(colors: ThemeColors) {
       backgroundColor: colors.surfaceAlt,
       color: colors.text,
       fontSize: 12.5,
+      fontFamily: 'sans-serif',
     },
     actions: {
       width: '100%',
@@ -457,6 +458,7 @@ function createDialogStyles(colors: ThemeColors) {
     },
     actionText: {
       fontSize: 13,
+      fontFamily: 'sans-serif',
       fontWeight: '700',
     },
   })

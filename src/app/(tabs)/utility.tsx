@@ -1,22 +1,27 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
 import { router, useFocusEffect } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { LinearGradient } from 'expo-linear-gradient'
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Building2,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Droplets,
   GlassWater,
+  Lightbulb,
   Link2,
   MoreVertical,
+  Plus,
   Play,
   ReceiptText,
   RefreshCw,
   ScanLine,
   ShowerHead,
+  Snowflake,
   Square,
   Timer,
   Unlink,
@@ -36,6 +41,10 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { appAlert } from '../../components/AppDialog'
+import { Life798Panel } from '../../components/Life798Panel'
+import { FluidPopover, type FluidPopoverAnchor } from '../../components/FluidPopover'
+import { PressableScale } from '../../components/PressableScale'
+import { GlassSurface, PaperTabs } from '../../components/PaperUI'
 import {
   SectionHeader,
   Segmented,
@@ -54,10 +63,11 @@ import {
   type QzhqBill,
 } from '../../services/qzhq'
 import type { ThemeColors } from '../../theme'
+import * as EM from '../../utils/elecMeters'
 import { friendlyError } from '../../utils/errors'
 import { setScanHandler } from '../../utils/scanEvents'
 
-type UtilityTab = 'shower' | 'drink' | 'elec'
+type UtilityTab = 'shower' | 'bath' | 'drink' | 'elec'
 type BillKind = 'shower' | 'dispenser' | 'elec'
 
 const SUPPLY_SLOTS = [
@@ -137,14 +147,15 @@ function formatDuration(seconds: number): string {
   return `${s} 秒`
 }
 
-export default function UtilityScreen() {
+export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {}) {
   const {
     qzhq,
     hbeu,
-    devices,
     card,
     elec,
     room,
+    bills,
+    billsLoading,
     lastResult,
     clearLastResult,
     refreshAllStatuses,
@@ -152,57 +163,154 @@ export default function UtilityScreen() {
     refreshCard,
     refreshElec,
     bindDevice,
+    provider,
+    setProvider,
+    life798,
+    life798Wallet,
+    life798Stats,
+    refreshLife798,
   } = useUtility()
-  const { colors } = useTheme()
+  const { colors, mode } = useTheme()
   const styles = useStyles()
   const insets = useSafeAreaInsets()
   const [tab, setTab] = useState<UtilityTab>('shower')
   const [qzhqSheet, setQzhqSheet] = useState(false)
+  const [providerSheet, setProviderSheet] = useState(false)
+  const [providerAnchor, setProviderAnchor] = useState<FluidPopoverAnchor | null>(null)
+  const providerBtnRef = useRef<ComponentRef<typeof Pressable>>(null)
   const [menuSlot, setMenuSlot] = useState<UtilitySlot | null>(null)
   const [menuVisible, setMenuVisible] = useState(false)
-  const [bindChooser, setBindChooser] = useState(false)
   const [billKind, setBillKind] = useState<BillKind>('shower')
   const [billSheetOpen, setBillSheetOpen] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [, setPulse] = useState(0)
 
+  const isLife798 = provider === 'life798'
+  const effectiveTab: UtilityTab = isLife798
+    ? tab === 'shower'
+      ? 'bath'
+      : tab
+    : tab === 'bath'
+      ? 'shower'
+      : tab
+
+  const todaySpendQzhq = useMemo(() => {
+    const now = new Date()
+    const key = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    return bills.reduce((sum, bill) => {
+      const day = String(bill.dealDate ?? '').replace(/\//g, '-').slice(0, 10)
+      if (day !== key) return sum
+      return sum + Number(bill.xfMoney ?? bill.upMoney ?? 0)
+    }, 0)
+  }, [bills])
+
   const refreshAll = useCallback(async () => {
     if (refreshing) return
     setRefreshing(true)
     try {
-      await Promise.allSettled([
-        refreshAllStatuses(),
-        refreshBills(),
-        ...(hbeu ? [refreshCard(), refreshElec()] : []),
-      ])
+      const tasks: Promise<unknown>[] = []
+      if (provider === 'life798') {
+        tasks.push(refreshLife798())
+      } else {
+        tasks.push(refreshAllStatuses(), refreshBills())
+      }
+      if (hbeu) tasks.push(refreshCard(), refreshElec())
+      await Promise.allSettled(tasks)
     } finally {
       setRefreshing(false)
     }
-  }, [hbeu, refreshAllStatuses, refreshBills, refreshCard, refreshElec, refreshing])
+  }, [
+    hbeu,
+    provider,
+    refreshAllStatuses,
+    refreshBills,
+    refreshCard,
+    refreshElec,
+    refreshLife798,
+    refreshing,
+  ])
 
   const openBills = useCallback((kind: BillKind) => {
     setBillKind(kind)
     setBillSheetOpen(true)
   }, [])
 
-  // 页面聚焦时轮询设备状态
-  useFocusEffect(
-    useCallback(() => {
-      if (!qzhq) return undefined
-      void refreshAllStatuses()
-      void refreshBills()
-      const timer = setInterval(() => {
-        void refreshAllStatuses()
-      }, 7000)
-      setPulse((n) => n + 1)
-      return () => clearInterval(timer)
-    }, [qzhq, refreshAllStatuses, refreshBills]),
+  const openProviderPopover = useCallback(() => {
+    providerBtnRef.current?.measureInWindow((x, y, width, height) => {
+      setProviderAnchor({ x, y, width, height })
+      setProviderSheet(true)
+    })
+  }, [])
+
+  const chooseProvider = useCallback(
+    (next: 'qzhq' | 'life798') => {
+      setProviderSheet(false)
+      if (next === provider) return
+      void setProvider(next)
+      setTab((current) => {
+        if (next === 'life798') return current === 'shower' ? 'bath' : current
+        return current === 'bath' ? 'shower' : current
+      })
+    },
+    [provider, setProvider],
   )
 
-  const roomLabel = room.room
-    ? [room.xiaoquName, room.loudongName, room.roomName].filter(Boolean).join(' · ')
-    : '绑定设备 · 选择房间 · 按需登录'
+  // 页面聚焦时轮询设备状态；首轮刷新延后到切页动画结束，避免抢帧
+  useFocusEffect(
+    useCallback(() => {
+      if (provider === 'life798') return undefined
+      if (!qzhq) return undefined
+      let timer: ReturnType<typeof setInterval> | null = null
+      const startTimer = setTimeout(() => {
+        void refreshAllStatuses()
+        void refreshBills()
+        setPulse((n) => n + 1)
+        timer = setInterval(() => {
+          void refreshAllStatuses()
+        }, 7000)
+      }, 250)
+      return () => {
+        clearTimeout(startTimer)
+        if (timer) clearInterval(timer)
+      }
+    }, [provider, qzhq, refreshAllStatuses, refreshBills]),
+  )
 
+  // 慧生活798 的控水扣费实际走一卡通（798 自己的钱包常年 ¥0.00），
+  // 所以登录了一卡通时顶部余额直接联动显示一卡通余额，没登录再退回 798 钱包。
+  const cardReady = Boolean(hbeu && card)
+  const balanceLabel = isLife798 ? (cardReady ? '一卡通余额' : '钱包余额') : '一卡通余额'
+  const balanceValue = isLife798
+    ? cardReady
+      ? `¥${card!.balance.toFixed(2)}`
+      : life798
+        ? life798Wallet
+          ? `¥${life798Wallet.balance.toFixed(2)}`
+          : '--'
+        : '未登录'
+    : card
+      ? `¥${card.balance.toFixed(2)}`
+      : hbeu
+        ? '--'
+        : '未登录'
+  const todaySpendValue = isLife798
+    ? !life798
+      ? '未登录'
+      : life798Stats
+        ? `¥${life798Stats.today.toFixed(2)}`
+        : '--'
+    : !qzhq
+      ? '未登录'
+      : billsLoading && !bills.length
+        ? '--'
+        : `¥${todaySpendQzhq.toFixed(2)}`
+  const elecValue = elec
+    ? `${elec.surplus.toFixed(1)} 度`
+    : !hbeu
+      ? '未登录'
+      : room.room
+        ? '--'
+        : '未选房间'
   const scanToBind = useCallback(
     (slot: UtilitySlot) => {
       if (!qzhq) {
@@ -234,38 +342,145 @@ export default function UtilityScreen() {
   const chargeUrl = hbeu
     ? `https://hghxyx.hbeu.edu.cn/charge-app/?name=pays&id=429&token=${encodeURIComponent(hbeu.access_token)}`
     : 'https://hghxyx.hbeu.edu.cn/charge-app/?name=pays&id=429'
+  const tabOptions: { value: UtilityTab; label: string }[] = isLife798
+    ? [
+        { value: 'bath', label: '洗浴' },
+        { value: 'drink', label: '饮水' },
+        { value: 'elec', label: '电费' },
+      ]
+    : [
+        { value: 'shower', label: '宿舍用水' },
+        { value: 'drink', label: '饮用水' },
+        { value: 'elec', label: '电费' },
+      ]
 
   return (
-    <View style={styles.root}>
-      <StatusBar style="light" />
+    <View style={[styles.root, { backgroundColor: 'transparent' }]}>
+      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
       <ScrollView
-        contentContainerStyle={{ paddingBottom: insets.bottom + 30 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + (embedded ? 116 : 122) }}
         showsVerticalScrollIndicator={false}
       >
+        {embedded ? (
+          <View style={styles.embeddedHeroWrap}>
+            <GlassSurface
+              style={styles.embeddedOverview}
+              contentStyle={styles.embeddedOverviewContent}
+              intensity={26}
+            >
+              <View style={styles.embeddedTopRow}>
+                <View style={styles.embeddedTitleGroup}>
+                  <View
+                    style={[
+                      styles.embeddedOverviewIcon,
+                      { backgroundColor: colors.indigoSoft, borderColor: colors.line },
+                    ]}
+                  >
+                    <Droplets size={16} color={colors.indigo} />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[styles.embeddedOverviewTitle, { color: colors.text }]}>
+                      水电概览
+                    </Text>
+                    <Text style={[styles.embeddedOverviewSub, { color: colors.muted }]}>
+                      {isLife798 ? '慧生活798' : '趣智热水'}
+                    </Text>
+                  </View>
+                </View>
+                <PressableScale
+                  ref={providerBtnRef}
+                  onPress={openProviderPopover}
+                  hitSlop={6}
+                  style={({ pressed }) => [
+                    styles.embeddedSwitch,
+                    { borderColor: colors.line, backgroundColor: colors.surfaceAlt },
+                    pressed && { opacity: 0.7 },
+                  ]}
+                >
+                  <ArrowLeftRight size={12} color={colors.indigo} />
+                  <Text style={[styles.embeddedSwitchText, { color: colors.indigo }]}>
+                    {isLife798 ? '慧生活798' : '趣智热水'}
+                  </Text>
+                  <ChevronDown size={11} color={colors.indigo} />
+                </PressableScale>
+                <PressableScale
+                  scaleTo={0.88}
+                  onPress={() => void refreshAll()}
+                  style={[
+                    styles.embeddedIconBtn,
+                    { borderColor: colors.line, backgroundColor: colors.surfaceAlt },
+                  ]}
+                  accessibilityLabel="刷新水电信息"
+                >
+                  {refreshing ? (
+                    <SpinningRefresh size={15} color={colors.indigo} />
+                  ) : (
+                    <RefreshCw size={15} color={colors.indigo} />
+                  )}
+                </PressableScale>
+              </View>
+
+              <View style={[styles.embeddedStats, { borderTopColor: colors.line }]}>
+                <View style={styles.embeddedStat}>
+                  <Text style={[styles.embeddedStatLabel, { color: colors.muted }]}>
+                    {balanceLabel}
+                  </Text>
+                  <Text
+                    style={[styles.embeddedStatValue, { color: colors.text }]}
+                    numberOfLines={1}
+                  >
+                    {balanceValue}
+                  </Text>
+                </View>
+                <View style={[styles.embeddedDivider, { backgroundColor: colors.line }]} />
+                <View style={styles.embeddedStat}>
+                  <Text style={[styles.embeddedStatLabel, { color: colors.muted }]}>今日消费</Text>
+                  <Text
+                    style={[styles.embeddedStatValue, { color: colors.text }]}
+                    numberOfLines={1}
+                  >
+                    {todaySpendValue}
+                  </Text>
+                </View>
+                <View style={[styles.embeddedDivider, { backgroundColor: colors.line }]} />
+                <View style={styles.embeddedStat}>
+                  <Text style={[styles.embeddedStatLabel, { color: colors.muted }]}>宿舍电量</Text>
+                  <Text
+                    style={[styles.embeddedStatValue, { color: colors.text }]}
+                    numberOfLines={1}
+                  >
+                    {elecValue}
+                  </Text>
+                </View>
+              </View>
+            </GlassSurface>
+          </View>
+        ) : (
         <LinearGradient
           colors={colors.hero}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
-          style={[styles.hero, { paddingTop: insets.top + 16 }]}
+          style={[styles.hero, { marginTop: insets.top + 8, paddingTop: 15 }]}
         >
           <View style={styles.heroTop}>
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <View style={styles.heroTitleRow}>
                 <Text style={styles.heroTitle}>水电中心</Text>
-                <View style={styles.heroScopePill}>
-                  <Text style={styles.heroScopeText}>暂只适配知行公寓</Text>
-                </View>
               </View>
-              <Text style={styles.heroSub}>{roomLabel}</Text>
             </View>
-            <Pressable
-              onPress={() => setBindChooser(true)}
-              style={styles.heroButton}
+            <PressableScale
+              ref={providerBtnRef}
+              onPress={openProviderPopover}
+              style={styles.providerSwitchBtn}
               hitSlop={6}
             >
-              <ScanLine size={17} color="#fff" />
-            </Pressable>
-            <Pressable
+              <ArrowLeftRight size={12} color="#fff" />
+              <Text style={styles.providerSwitchText}>
+                {isLife798 ? '慧生活798' : '趣智热水'}
+              </Text>
+              <ChevronDown size={11} color="#fff" />
+            </PressableScale>
+            <PressableScale
               onPress={() => void refreshAll()}
               style={styles.heroButton}
               hitSlop={6}
@@ -275,44 +490,63 @@ export default function UtilityScreen() {
               ) : (
                 <RefreshCw size={16} color="#fff" />
               )}
-            </Pressable>
+            </PressableScale>
           </View>
 
           <View style={styles.heroStats}>
             <View style={styles.heroStat}>
-              <Text style={styles.heroStatLabel}>一卡通余额</Text>
-              <Text style={styles.heroStatValue}>
-                {card ? `¥${card.balance.toFixed(2)}` : hbeu ? '--' : '未登录'}
+              <Text style={styles.heroStatLabel}>{balanceLabel}</Text>
+              <Text style={styles.heroStatValue} numberOfLines={1}>
+                {balanceValue}
+              </Text>
+            </View>
+            <View style={styles.heroDivider} />
+            <View style={styles.heroStat}>
+              <Text style={styles.heroStatLabel}>今日消费</Text>
+              <Text style={styles.heroStatValue} numberOfLines={1}>
+                {todaySpendValue}
               </Text>
             </View>
             <View style={styles.heroDivider} />
             <View style={styles.heroStat}>
               <Text style={styles.heroStatLabel}>宿舍电量</Text>
-              <Text style={styles.heroStatValue}>
-                {elec
-                  ? `${elec.surplus.toFixed(1)} 度`
-                  : !hbeu
-                    ? '未登录'
-                    : room.room
-                      ? '--'
-                      : '未选房间'}
+              <Text style={styles.heroStatValue} numberOfLines={1}>
+                {elecValue}
               </Text>
             </View>
           </View>
         </LinearGradient>
+        )}
 
-        <View style={styles.body}>
-          <Segmented<UtilityTab>
-            options={[
-              { value: 'shower', label: '宿舍用水', icon: ShowerHead },
-              { value: 'drink', label: '饮用水', icon: GlassWater },
-              { value: 'elec', label: '电费', icon: Zap },
-            ]}
-            value={tab}
-            onChange={setTab}
-          />
+        <View style={[styles.body, embedded && { marginTop: 8 }]}>
+          {embedded ? (
+            <PaperTabs
+              options={tabOptions}
+              value={effectiveTab}
+              onChange={setTab}
+              style={{ marginBottom: 10 }}
+            />
+          ) : (
+            <Segmented<UtilityTab>
+              options={
+                isLife798
+                  ? [
+                      { value: 'bath' as UtilityTab, label: '洗浴', icon: ShowerHead },
+                      { value: 'drink' as UtilityTab, label: '饮水', icon: GlassWater },
+                      { value: 'elec' as UtilityTab, label: '电费', icon: Zap },
+                    ]
+                  : [
+                      { value: 'shower' as UtilityTab, label: '宿舍用水', icon: ShowerHead },
+                      { value: 'drink' as UtilityTab, label: '饮用水', icon: GlassWater },
+                      { value: 'elec' as UtilityTab, label: '电费', icon: Zap },
+                    ]
+              }
+              value={effectiveTab}
+              onChange={setTab}
+            />
+          )}
 
-          {tab === 'shower' ? (
+          {!isLife798 && effectiveTab === 'shower' ? (
             <WaterPanel
               slot="shower"
               onMenu={() => { setMenuSlot('shower'); setMenuVisible(true) }}
@@ -322,7 +556,7 @@ export default function UtilityScreen() {
             />
           ) : null}
 
-          {tab === 'drink' ? (
+          {!isLife798 && effectiveTab === 'drink' ? (
             <View>
               <View style={styles.drinkRow}>
                 <WaterMiniCard
@@ -355,7 +589,11 @@ export default function UtilityScreen() {
             </View>
           ) : null}
 
-          {tab === 'elec' ? (
+          {isLife798 && (effectiveTab === 'bath' || effectiveTab === 'drink') ? (
+            <Life798Panel kind={effectiveTab} />
+          ) : null}
+
+          {effectiveTab === 'elec' ? (
             <ElecPanel
               chargeUrl={chargeUrl}
               onOpenCharge={() => {
@@ -369,7 +607,7 @@ export default function UtilityScreen() {
             />
           ) : null}
 
-          {tab === 'shower' ? (
+          {!isLife798 && effectiveTab === 'shower' ? (
             <View style={{ marginTop: 12 }}>
               <WaterExtras
                 filter="shower"
@@ -383,39 +621,31 @@ export default function UtilityScreen() {
       {/* 趣智登录 / 账号 */}
       <QzhqSheet visible={qzhqSheet} onClose={() => setQzhqSheet(false)} />
 
-      {/* 扫码绑定位置选择 */}
-      <Sheet
-        visible={bindChooser}
-        onClose={() => setBindChooser(false)}
-        title="扫码绑定设备"
-        subtitle="选择要绑定的位置后扫描设备上的二维码"
-      >
-        {(['shower', 'left', 'right'] as UtilitySlot[]).map((slot) => (
-          <Pressable
-            key={slot}
-            onPress={() => {
-              setBindChooser(false)
-              scanToBind(slot)
-            }}
-            style={styles.manageOption}
-          >
-            <View style={styles.manageOptionIcon}>
-              {slot === 'shower' ? (
-                <ShowerHead size={18} color={colors.sky} />
-              ) : (
-                <GlassWater size={18} color={colors.sky} />
-              )}
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.manageOptionTitle}>{SLOT_META[slot].title}</Text>
-              <Text style={styles.manageOptionSub}>
-                {devices[slot] ? `当前：${devices[slot]?.name}` : '尚未绑定'}
-              </Text>
-            </View>
-            <ScanLine size={17} color={colors.indigo} />
-          </Pressable>
-        ))}
-      </Sheet>
+      {/* 切换用水服务 · 按钮原地流体气泡 */}
+      <FluidPopover
+        visible={providerSheet}
+        anchor={providerAnchor}
+        options={[
+          {
+            id: 'qzhq',
+            title: '趣智热水',
+            subtitle: '知行公寓 · 宿舍用水 / 饮用水 / 电费',
+            icon: <ShowerHead size={17} color={colors.green} />,
+            iconBg: colors.greenSoft,
+            selected: provider === 'qzhq',
+          },
+          {
+            id: 'life798',
+            title: '慧生活798',
+            subtitle: '洗浴 / 饮水设备 · 钱包与消费 · 电费全校通用',
+            icon: <GlassWater size={17} color={colors.indigo} />,
+            iconBg: colors.indigoSoft,
+            selected: provider === 'life798',
+          },
+        ]}
+        onSelect={(id) => chooseProvider(id as 'qzhq' | 'life798')}
+        onClose={() => setProviderSheet(false)}
+      />
 
       {/* 设备管理 */}
       <DeviceManageSheet
@@ -460,14 +690,14 @@ export default function UtilityScreen() {
             <Text style={styles.resultNote}>
               趣智为先用后付，费用会记录到一卡通消费账单中，可在「一卡通校园服务」核对。
             </Text>
-            <Pressable
+            <PressableScale
               onPress={() => {
                 clearLastResult()
               }}
               style={styles.resultButton}
             >
               <Text style={styles.resultButtonText}>完成</Text>
-            </Pressable>
+            </PressableScale>
           </View>
         ) : null}
       </Sheet>
@@ -588,21 +818,20 @@ function WaterPanel({
 
   const pill = device
     ? devicePill(act?.phase, status?.state, status?.message)
-    : { label: '未绑定', dot: '#e5e7eb' }
+    : { label: '未绑定', dot: '#B3AB9B' }
   const isWorking = act && act.phase !== 'stopping'
   const elapsed = act ? tick - act.startedAt : 0
 
   return (
     <View>
-      <LinearGradient
-        colors={colors.hero}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
+      <GlassSurface
         style={styles.deviceCard}
+        contentStyle={styles.deviceCardContent}
+        intensity={26}
       >
         <View style={styles.deviceTopRow}>
           <View style={styles.deviceIconWrap}>
-            <ShowerHead size={22} color="#fff" />
+            <ShowerHead size={22} color={colors.indigo} />
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.deviceTitle} numberOfLines={1}>
@@ -613,9 +842,9 @@ function WaterPanel({
             </Text>
           </View>
           {device ? (
-            <Pressable onPress={onMenu} style={styles.deviceMenuBtn} hitSlop={8}>
-              <MoreVertical size={18} color="#fff" />
-            </Pressable>
+            <PressableScale onPress={onMenu} style={styles.deviceMenuBtn} hitSlop={8}>
+              <MoreVertical size={18} color={colors.muted} />
+            </PressableScale>
           ) : null}
         </View>
 
@@ -639,7 +868,7 @@ function WaterPanel({
             </Text>
             <Text style={styles.activeTimer}>{formatClock(elapsed)}</Text>
             <Text style={styles.activeHint}>预扣费 ¥{meta.rate.toFixed(2)} · 停止后按实际用量从一卡通扣费</Text>
-            <Pressable
+            <PressableScale
               onPress={stop}
               disabled={busy || act.phase === 'starting' || act.phase === 'stopping'}
               style={[
@@ -655,11 +884,11 @@ function WaterPanel({
               <Text style={styles.stopButtonText}>
                 {act.phase === 'stopping' ? '正在关闭…' : '停止用水'}
               </Text>
-            </Pressable>
+            </PressableScale>
           </View>
         ) : (
           <View style={styles.deviceActionRow}>
-            <Pressable
+            <PressableScale
               onPress={
                 !device
                   ? onScan
@@ -677,11 +906,11 @@ function WaterPanel({
               ]}
             >
               {busy || act?.phase === 'starting' ? (
-                <ActivityIndicator size="small" color={colors.green} />
+                <ActivityIndicator size="small" color={colors.onAccent} />
               ) : device ? (
-                <Play size={17} color={colors.green} fill={colors.green} />
+                <Play size={17} color={colors.onAccent} fill={colors.onAccent} />
               ) : (
-                <ScanLine size={17} color={colors.green} />
+                <ScanLine size={17} color={colors.onAccent} />
               )}
               <Text style={styles.mainButtonText}>
                 {!device
@@ -692,14 +921,14 @@ function WaterPanel({
                       ? '他人使用中，请稍候'
                       : '开始用水'}
               </Text>
-            </Pressable>
+            </PressableScale>
           </View>
         )}
 
         {device && !isWorking && status?.message && status.state !== 'idle' ? (
           <Text style={styles.deviceNotice}>{status.message}</Text>
         ) : null}
-      </LinearGradient>
+      </GlassSurface>
 
       <SupplyTimes />
 
@@ -707,21 +936,22 @@ function WaterPanel({
         <View style={styles.warnBox}>
           <AlertTriangle size={14} color={colors.amber} />
           <Text style={styles.warnText}>{qzhqError}</Text>
-          <Pressable onPress={onNeedLogin}>
+          <PressableScale onPress={onNeedLogin}>
             <Text style={styles.warnAction}>重新登录</Text>
-          </Pressable>
+          </PressableScale>
         </View>
       ) : null}
 
       {!qzhq ? (
-        <Pressable onPress={onNeedLogin} style={styles.loginStrip}>
+        <PressableScale onPress={onNeedLogin} style={styles.loginStrip}>
           <Droplets size={15} color={colors.sky} />
           <Text style={styles.loginStripText}>未登录趣智后勤热水，点此用手机号验证码登录</Text>
           <ChevronRight size={15} color={colors.subtle} />
-        </Pressable>
+        </PressableScale>
       ) : null}
 
-      <TotalSpend kind="shower" />    </View>
+      <TotalSpend kind="shower" />
+    </View>
   )
 }
 
@@ -763,24 +993,19 @@ function WaterMiniCard({
   const elapsed = act ? tick - act.startedAt : 0
 
   return (
-    <View style={styles.miniCard}>
-      <LinearGradient
-        colors={colors.hero}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={styles.miniHead}
-      >
+    <GlassSurface style={styles.miniCard} contentStyle={styles.miniCardContent} intensity={22}>
+      <View style={styles.miniHead}>
         <View style={styles.miniTitleRow}>
           <View style={styles.miniIcon}>
-            <GlassWater size={17} color="#fff" />
+            <GlassWater size={17} color={colors.indigo} />
           </View>
           <Text style={styles.miniTitle} numberOfLines={1}>
             {device?.customName || meta.short}
           </Text>
           {device ? (
-            <Pressable onPress={onMenu} hitSlop={8}>
-              <MoreVertical size={16} color="rgba(255,255,255,0.9)" />
-            </Pressable>
+            <PressableScale onPress={onMenu} hitSlop={8}>
+              <MoreVertical size={16} color={colors.muted} />
+            </PressableScale>
           ) : null}
         </View>
         <View style={styles.miniPillRow}>
@@ -799,7 +1024,7 @@ function WaterMiniCard({
         <Text style={styles.miniDeviceSub} numberOfLines={1}>
           {device ? device.location.split(' · ').slice(0, 2).join(' · ') : '扫码绑定这台饮水机'}
         </Text>
-      </LinearGradient>
+      </View>
 
       <View style={styles.miniBody}>
         {isWorking ? (
@@ -808,7 +1033,7 @@ function WaterMiniCard({
             <Text style={styles.miniStateText}>
               {act.phase === 'starting' ? '正在开启…' : act.phase === 'stopping' ? '正在关闭…' : '接水中'}
             </Text>
-            <Pressable
+            <PressableScale
               onPress={stop}
               disabled={busy || act.phase !== 'running'}
               style={[
@@ -822,14 +1047,14 @@ function WaterMiniCard({
                 <Square size={12} color={colors.red} fill={colors.red} />
               )}
               <Text style={styles.miniStopText}>停止</Text>
-            </Pressable>
+            </PressableScale>
           </>
         ) : (
           <>
             <Text style={styles.miniRate}>
               预扣费 <Text style={{ color: colors.text, fontWeight: '800' }}>¥{meta.rate.toFixed(2)}</Text>
             </Text>
-            <Pressable
+            <PressableScale
               onPress={
                 !device
                   ? onScan
@@ -846,11 +1071,11 @@ function WaterMiniCard({
               ]}
             >
               {busy ? (
-                <ActivityIndicator size="small" color="#fff" />
+                <ActivityIndicator size="small" color={colors.onAccent} />
               ) : !device ? (
-                <ScanLine size={14} color="#fff" />
+                <ScanLine size={14} color={colors.onAccent} />
               ) : (
-                <Play size={14} color="#fff" fill="#fff" />
+                <Play size={14} color={colors.onAccent} fill={colors.onAccent} />
               )}
               <Text style={styles.miniMainText}>
                 {!device
@@ -861,11 +1086,11 @@ function WaterMiniCard({
                       ? '他人使用中'
                       : '开始接水'}
               </Text>
-            </Pressable>
+            </PressableScale>
           </>
         )}
       </View>
-    </View>
+    </GlassSurface>
   )
 }
 
@@ -874,15 +1099,15 @@ function devicePill(
   state: 'idle' | 'busy' | 'mine' | 'offline' | 'unknown' | undefined,
   message?: string,
 ): { label: string; dot: string } {
-  if (phase === 'starting') return { label: '正在开启', dot: '#fde68a' }
-  if (phase === 'stopping') return { label: '正在关闭', dot: '#fde68a' }
-  if (phase === 'running') return { label: '正在使用', dot: '#86efac' }
-  if (state === 'idle') return { label: '空闲', dot: '#86efac' }
-  if (state === 'busy') return { label: '他人使用中', dot: '#fcd34d' }
-  if (state === 'mine') return { label: '使用中', dot: '#86efac' }
-  if (state === 'offline') return { label: '离线 / 不可用', dot: '#fca5a5' }
-  if (state === 'unknown') return { label: message ? '查询异常' : '查询中', dot: '#e5e7eb' }
-  return { label: '查询中', dot: '#e5e7eb' }
+  if (phase === 'starting') return { label: '正在开启', dot: '#C9974E' }
+  if (phase === 'stopping') return { label: '正在关闭', dot: '#C9974E' }
+  if (phase === 'running') return { label: '正在使用', dot: '#5D8E76' }
+  if (state === 'idle') return { label: '空闲', dot: '#5D8E76' }
+  if (state === 'busy') return { label: '他人使用中', dot: '#B88245' }
+  if (state === 'mine') return { label: '使用中', dot: '#5D8E76' }
+  if (state === 'offline') return { label: '离线 / 不可用', dot: '#B85C4F' }
+  if (state === 'unknown') return { label: message ? '查询异常' : '查询中', dot: '#B3AB9B' }
+  return { label: '查询中', dot: '#B3AB9B' }
 }
 
 function billText(bill: QzhqBill): string {
@@ -979,7 +1204,7 @@ function WaterExtras({
   return (
     <View>
       {!hbeu ? (
-        <Pressable
+        <PressableScale
           onPress={() => router.push({ pathname: '/hbeu-login', params: { next: 'onecard' } })}
           style={[styles.loginStrip, { marginTop: 12 }]}
         >
@@ -988,7 +1213,7 @@ function WaterExtras({
             登录一卡通校园服务可查看一卡通余额、消费记录与电费
           </Text>
           <ChevronRight size={15} color={colors.subtle} />
-        </Pressable>
+        </PressableScale>
       ) : null}
       {recent.length > 0 ? (
         <View>
@@ -1033,6 +1258,20 @@ function WaterExtras({
   )
 }
 
+function ElecMeterGlyph({
+  kind,
+  color,
+  size = 13,
+}: {
+  kind: EM.ElecMeterKind
+  color: string
+  size?: number
+}) {
+  if (kind === 'ac') return <Snowflake size={size} color={color} />
+  if (kind === 'light') return <Lightbulb size={size} color={color} />
+  return <Zap size={size} color={color} />
+}
+
 function ElecPanel({
   chargeUrl,
   onOpenCharge,
@@ -1051,12 +1290,40 @@ function ElecPanel({
     room,
     chargeUser,
     refreshElec,
+    elecMeters,
+    activeElecId,
+    elecDataById,
+    elecErrorsById,
+    selectElecMeter,
+    removeElecMeter,
   } = useUtility()
   const { colors } = useTheme()
   const styles = useStyles()
   const [roomSheet, setRoomSheet] = useState(false)
+  const [pickerMode, setPickerMode] = useState<'replace' | 'add'>('replace')
   const [showAllOrders, setShowAllOrders] = useState(false)
   const visibleOrders = showAllOrders ? orders : orders.slice(0, 4)
+  const activeMeter = elecMeters.find((meter) => meter.id === activeElecId) ?? elecMeters[0] ?? null
+  const openPicker = (mode: 'replace' | 'add') => {
+    setPickerMode(mode)
+    setRoomSheet(true)
+  }
+  const confirmRemoveMeter = (meter: EM.ElecMeter) => {
+    appAlert(
+      '删除电表',
+      `确认删除「${meter.label} · ${meter.loudongName || meter.roomName}」吗？删除后可以重新添加。`,
+      [
+        { text: '取消', style: 'cancel' },
+        {
+          text: '删除',
+          style: 'destructive',
+          onPress: () => {
+            void removeElecMeter(meter.id)
+          },
+        },
+      ],
+    )
+  }
 
   if (!hbeu) {
     return (
@@ -1077,9 +1344,9 @@ function ElecPanel({
               </Text>
             </View>
           ) : null}
-          <Pressable onPress={onLogin} style={styles.elecLoginBtn}>
+          <PressableScale onPress={onLogin} style={styles.elecLoginBtn}>
             <Text style={styles.elecLoginBtnText}>登录一卡通校园服务</Text>
-          </Pressable>
+          </PressableScale>
         </View>
         <TotalSpend kind="elec" />
       </View>
@@ -1097,30 +1364,113 @@ function ElecPanel({
           <Text style={styles.elecLoginText}>
             选择所在校区、楼栋和房间后，即可查看剩余电量、用电情况与充值记录，并直接充值。
           </Text>
-          <Pressable onPress={() => setRoomSheet(true)} style={styles.elecLoginBtn}>
+          <PressableScale onPress={() => openPicker(elecMeters.length ? 'replace' : 'add')} style={styles.elecLoginBtn}>
             <Text style={styles.elecLoginBtnText}>选择房间</Text>
-          </Pressable>
-          <RoomPickerSheet visible={roomSheet} onClose={() => setRoomSheet(false)} />
+          </PressableScale>
+          <RoomPickerSheet
+            visible={roomSheet}
+            mode={pickerMode}
+            onClose={() => setRoomSheet(false)}
+          />
         </View>
         <TotalSpend kind="elec" />
       </View>
     )
   }
 
-  const usedRatio =
-    elec && elec.totalAmp > 0 ? Math.min(1, elec.usedAmp / elec.totalAmp) : 0
+  const usedRatio = EM.calcElecUsedRatio(elec)
+  const lowBalance = EM.isLowElec(elec)
 
   return (
     <View>
-      <LinearGradient
-        colors={colors.hero}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
+      {/* 多电表切换条：空调 + 照明等分表宿舍在这里切换；只有一块表时显示「添加第二块表」 */}
+      {elecMeters.length ? (
+        <View style={styles.meterBlock}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.meterStrip}
+          >
+            {elecMeters.map((meter) => {
+              const reading = elecDataById[meter.id]
+              const failed = Boolean(elecErrorsById[meter.id])
+              const isActive = meter.id === (activeMeter?.id ?? '')
+              const low = EM.isLowElec(reading)
+              const tint = low ? colors.red : isActive ? colors.amber : colors.muted
+              return (
+                <PressableScale
+                  key={meter.id}
+                  scaleTo={0.96}
+                  onPress={() => void selectElecMeter(meter.id)}
+                  onLongPress={() => {
+                    if (elecMeters.length > 1) confirmRemoveMeter(meter)
+                  }}
+                  style={[
+                    styles.meterChip,
+                    {
+                      borderColor: isActive ? colors.amber : colors.line,
+                      backgroundColor: isActive ? colors.amber + '14' : colors.surface,
+                    },
+                  ]}
+                >
+                  <View style={styles.meterChipTop}>
+                    <ElecMeterGlyph kind={meter.kind} color={tint} />
+                    <Text
+                      style={[styles.meterChipLabel, { color: isActive ? colors.text : colors.muted }]}
+                      numberOfLines={1}
+                    >
+                      {meter.label}
+                    </Text>
+                  </View>
+                  <Text
+                    style={[styles.meterChipValue, { color: low ? colors.red : colors.text }]}
+                    numberOfLines={1}
+                  >
+                    {reading ? `${reading.surplus.toFixed(1)} 度` : failed ? '查询失败' : '--'}
+                  </Text>
+                  <Text style={styles.meterChipSub} numberOfLines={1}>
+                    {meter.loudongName || meter.roomName}
+                  </Text>
+                </PressableScale>
+              )
+            })}
+            {elecMeters.length < EM.MAX_ELEC_METERS ? (
+              <PressableScale
+                scaleTo={0.96}
+                onPress={() => openPicker('add')}
+                style={[styles.meterAddChip, { borderColor: colors.line }]}
+              >
+                <Plus size={15} color={colors.amber} />
+                <Text style={styles.meterAddText}>
+                  {elecMeters.length === 1 ? '添加第二块表' : '添加电表'}
+                </Text>
+                <Text style={styles.meterAddSub}>空调 / 照明</Text>
+              </PressableScale>
+            ) : null}
+          </ScrollView>
+          {elecMeters.length > 1 ? (
+            <Text style={styles.meterHint}>点电表切换 · 长按删除</Text>
+          ) : null}
+        </View>
+      ) : null}
+
+      <GlassSurface
         style={styles.elecCard}
+        contentStyle={styles.elecCardContent}
+        intensity={26}
       >
         <View style={styles.elecHead}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.elecLabel}>剩余电量</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text style={styles.elecLabel}>
+                {activeMeter ? `${activeMeter.label} · 剩余电量` : '剩余电量'}
+              </Text>
+              {lowBalance ? (
+                <View style={styles.lowBadge}>
+                  <Text style={styles.lowBadgeText}>电量偏低</Text>
+                </View>
+              ) : null}
+            </View>
             <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 5 }}>
               <Text style={styles.elecValue}>
                 {elec ? elec.surplus.toFixed(2) : elecLoading ? '--' : '--'}
@@ -1132,13 +1482,13 @@ function ElecPanel({
               {chargeUser?.name ? ` · ${String(chargeUser.name)}` : ''}
             </Text>
           </View>
-          <Pressable onPress={() => void refreshElec()} style={styles.elecRefresh} hitSlop={8}>
+          <PressableScale onPress={() => void refreshElec()} style={styles.elecRefresh} hitSlop={8}>
             {elecLoading ? (
-              <ActivityIndicator size="small" color="#fff" />
+              <ActivityIndicator size="small" color={colors.indigo} />
             ) : (
-              <RefreshCw size={16} color="#fff" />
+              <RefreshCw size={16} color={colors.indigo} />
             )}
-          </Pressable>
+          </PressableScale>
         </View>
 
         <View style={styles.elecProgressWrap}>
@@ -1180,27 +1530,27 @@ function ElecPanel({
             <Text style={styles.elecStatValue}>{room.roomName}</Text>
           </View>
         </View>
-      </LinearGradient>
+      </GlassSurface>
 
       {elecError ? (
         <View style={styles.warnBox}>
           <AlertTriangle size={14} color={colors.amber} />
           <Text style={styles.warnText}>{elecError}</Text>
-          <Pressable onPress={() => void refreshElec()}>
+          <PressableScale onPress={() => void refreshElec()}>
             <Text style={styles.warnAction}>重试</Text>
-          </Pressable>
+          </PressableScale>
         </View>
       ) : null}
 
       <View style={styles.elecActions}>
-        <Pressable onPress={onOpenCharge} style={styles.elecPayBtn}>
+        <PressableScale onPress={onOpenCharge} style={styles.elecPayBtn}>
           <Wallet size={16} color="#fff" />
           <Text style={styles.elecPayText}>去充值</Text>
-        </Pressable>
-        <Pressable onPress={() => setRoomSheet(true)} style={styles.elecRoomBtn}>
+        </PressableScale>
+        <PressableScale onPress={() => openPicker('replace')} style={styles.elecRoomBtn}>
           <Building2 size={16} color={colors.amber} />
           <Text style={styles.elecRoomBtnText}>切换房间</Text>
-        </Pressable>
+        </PressableScale>
       </View>
 
       <View style={styles.elecPayNote}>
@@ -1259,6 +1609,7 @@ function ElecPanel({
 
       <RoomPickerSheet
         visible={roomSheet}
+        mode={pickerMode}
         onClose={() => setRoomSheet(false)}
       />
     </View>
@@ -1344,7 +1695,7 @@ function AllBillsSheet({
               : '未登录趣智账号'}
         </Text>
         {isElec ? (
-          <Pressable
+          <PressableScale
             onPress={() => void refreshElec()}
             disabled={elecLoading}
             style={[styles.billSheetRefresh, elecLoading && { opacity: 0.6 }]}
@@ -1355,9 +1706,9 @@ function AllBillsSheet({
               <RefreshCw size={12} color={colors.indigo} />
             )}
             <Text style={styles.billSheetRefreshText}>刷新</Text>
-          </Pressable>
+          </PressableScale>
         ) : (
-          <Pressable
+          <PressableScale
             onPress={() => void loadWaterBills()}
             disabled={loading || !qzhq}
             style={[
@@ -1371,7 +1722,7 @@ function AllBillsSheet({
               <RefreshCw size={12} color={colors.indigo} />
             )}
             <Text style={styles.billSheetRefreshText}>刷新</Text>
-          </Pressable>
+          </PressableScale>
         )}
       </View>
 
@@ -1486,11 +1837,13 @@ function AllBillsSheet({
 function RoomPickerSheet({
   visible,
   onClose,
+  mode = 'replace',
 }: {
   visible: boolean
   onClose: () => void
+  mode?: 'replace' | 'add'
 }) {
-  const { hbeu, room, setRoom, refreshElec } = useUtility()
+  const { hbeu, room, setRoom, refreshElec, addElecMeter, elecMeters } = useUtility()
   const { colors } = useTheme()
   const styles = useStyles()
   const [step, setStep] = useState<0 | 1 | 2>(0)
@@ -1555,14 +1908,30 @@ function RoomPickerSheet({
 
   const chooseRoom = async (item: H.ChargeOption) => {
     if (!zonePick || !buildingPick) return
-    await setRoom({
+    const nextRoom = {
       xiaoqu: zonePick.value,
       xiaoquName: zonePick.label,
       loudong: buildingPick.value,
       loudongName: buildingPick.label,
       room: item.value,
       roomName: item.label,
-    })
+    }
+    if (mode === 'add') {
+      const status = await addElecMeter(nextRoom)
+      if (status === 'limit') {
+        appAlert(
+          '电表数量已达上限',
+          `最多同时保存 ${EM.MAX_ELEC_METERS} 块电表，请先长按删除一块再添加。`,
+        )
+        return
+      }
+      if (status === 'invalid') {
+        setError('房间信息不完整，请重新选择。')
+        return
+      }
+    } else {
+      await setRoom(nextRoom)
+    }
     onClose()
   }
 
@@ -1573,8 +1942,24 @@ function RoomPickerSheet({
     <Sheet
       visible={visible}
       onClose={onClose}
-      title={room.room ? '切换电费房间' : '选择电费房间'}
-      subtitle={room.room ? `当前：${room.loudongName} ${room.roomName}` : '请选择校区、楼栋和房间'}
+      title={
+        mode === 'add'
+          ? elecMeters.length === 0
+            ? '选择电费房间'
+            : '添加电表房间'
+          : room.room
+            ? '切换电费房间'
+            : '选择电费房间'
+      }
+      subtitle={
+        mode === 'add'
+          ? elecMeters.length === 0
+            ? '请选择校区、楼栋和房间'
+            : '选择第二块电表（如空调表 / 照明表）所在的房间'
+          : room.room
+            ? `当前：${room.loudongName} ${room.roomName}`
+            : '请选择校区、楼栋和房间'
+      }
     >
       <View style={styles.roomStepRow}>
         <Text style={styles.roomStepTitle}>
@@ -1583,7 +1968,7 @@ function RoomPickerSheet({
           {step === 2 && buildingPick ? ` · ${buildingPick.label}` : ''}
         </Text>
         {step > 0 ? (
-          <Pressable
+          <PressableScale
             onPress={() => {
               setZonePick(null)
               setBuildingPick(null)
@@ -1593,7 +1978,7 @@ function RoomPickerSheet({
           >
             <ChevronLeft size={14} color={colors.indigo} />
             <Text style={styles.roomBackText}>重选</Text>
-          </Pressable>
+          </PressableScale>
         ) : null}
       </View>
       {error ? <Text style={styles.smallError}>{error}</Text> : null}
@@ -1605,7 +1990,7 @@ function RoomPickerSheet({
       ) : (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingBottom: 8 }}>
           {currentList.map((item) => (
-            <Pressable
+            <PressableScale
               key={item.value}
               onPress={() =>
                 step === 0
@@ -1617,14 +2002,14 @@ function RoomPickerSheet({
               style={styles.roomOption}
             >
               <Text style={styles.roomOptionText}>{item.label}</Text>
-            </Pressable>
+            </PressableScale>
           ))}
           {!currentList.length && !loading ? (
             <Text style={styles.emptyText}>没有可选项</Text>
           ) : null}
         </View>
       )}
-      <Pressable
+      <PressableScale
         onPress={() => {
           void refreshElec()
           onClose()
@@ -1633,7 +2018,7 @@ function RoomPickerSheet({
       >
         <RefreshCw size={14} color={colors.indigo} />
         <Text style={styles.roomCurrentText}>使用当前房间并刷新</Text>
-      </Pressable>
+      </PressableScale>
     </Sheet>
   )
 }
@@ -1728,7 +2113,7 @@ function QzhqSheet({
             <Text style={styles.accountValue}>知行公寓一期二期热水直饮水</Text>
           </View>
         </View>
-        <Pressable
+        <PressableScale
           onPress={() =>
             appAlert('退出趣智登录', '退出后无法控制热水表与饮水机，设备绑定仍会保留。', [
               { text: '取消', style: 'cancel' },
@@ -1744,7 +2129,7 @@ function QzhqSheet({
           style={styles.logoutBtn}
         >
           <Text style={styles.logoutBtnText}>退出趣智登录</Text>
-        </Pressable>
+        </PressableScale>
       </Sheet>
     )
   }
@@ -1782,7 +2167,7 @@ function QzhqSheet({
           onSubmitEditing={() => void onLogin()}
           style={styles.input}
         />
-        <Pressable
+        <PressableScale
           onPress={() => void onSend()}
           disabled={!validPhone || sending || countdown > 0}
           style={[
@@ -1797,13 +2182,13 @@ function QzhqSheet({
               {countdown > 0 ? `${countdown}s 后重发` : '获取验证码'}
             </Text>
           )}
-        </Pressable>
+        </PressableScale>
       </View>
       {hint ? <Text style={styles.hintText}>{hint}</Text> : null}
       {error || qzhqError ? (
         <Text style={[styles.smallError, { marginTop: 8 }]}>{error || qzhqError}</Text>
       ) : null}
-      <Pressable
+      <PressableScale
         onPress={() => void onLogin()}
         disabled={!validPhone || code.trim().length < 4 || busy}
         style={[
@@ -1816,7 +2201,7 @@ function QzhqSheet({
         ) : (
           <Text style={styles.loginBtnText}>登录</Text>
         )}
-      </Pressable>
+      </PressableScale>
       <Text style={styles.loginNote}>
         登录后即可开启/停止宿舍热水与饮水机，计费与官方小程序一致（先用后付，自动从一卡通扣费）。登录态仅保存在本机。
       </Text>
@@ -1885,13 +2270,13 @@ function DeviceManageSheet({
               maxLength={16}
               style={styles.input}
             />
-            <Pressable
+            <PressableScale
               onPress={() => void saveName()}
               disabled={savingName}
               style={[styles.codeBtn, savingName && { opacity: 0.6 }]}
             >
               <Text style={styles.codeBtnText}>{savingName ? '保存中' : '保存名称'}</Text>
-            </Pressable>
+            </PressableScale>
           </View>
           <Text style={styles.hintText}>
             名称只保存在本机；留空保存则恢复默认的「{meta.short}」。
@@ -1920,15 +2305,15 @@ function DeviceManageSheet({
       ) : (
         <Text style={styles.emptyText}>还没有绑定设备</Text>
       )}
-      <Pressable
+      <PressableScale
         onPress={() => onScan(slot)}
         style={[styles.loginBtn, { backgroundColor: colors.indigo }]}
       >
         <Link2 size={15} color={colors.onAccent} />
         <Text style={styles.loginBtnText}>重新扫码绑定</Text>
-      </Pressable>
+      </PressableScale>
       {device ? (
-        <Pressable
+        <PressableScale
           onPress={() =>
             appAlert(
               '解绑设备',
@@ -1953,7 +2338,7 @@ function DeviceManageSheet({
         >
           <Unlink size={14} color={colors.red} />
           <Text style={styles.logoutBtnText}>解绑这台设备</Text>
-        </Pressable>
+        </PressableScale>
       ) : null}
     </Sheet>
   )
@@ -1963,17 +2348,18 @@ function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
     hero: {
-      paddingHorizontal: 18,
-      paddingBottom: 22,
-      borderBottomLeftRadius: 28,
-      borderBottomRightRadius: 28,
+      marginHorizontal: 12,
+      paddingHorizontal: 16,
+      paddingBottom: 18,
+      borderRadius: 26,
+      boxShadow: '0px 10px 18px rgba(0,0,0,0.24)',
     },
-    heroTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    heroTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7, flexWrap: 'wrap' },
-    heroTitle: { color: '#fff', fontSize: 23, fontWeight: '800', letterSpacing: 0.3 },
+    heroTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    heroTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+    heroTitle: { color: '#fff', fontSize: 22, fontWeight: '800', letterSpacing: 0.3 },
     heroScopePill: {
-      paddingHorizontal: 8,
-      height: 22,
+      paddingHorizontal: 7,
+      height: 21,
       borderRadius: 999,
       alignItems: 'center',
       justifyContent: 'center',
@@ -1981,40 +2367,89 @@ function createStyles(colors: ThemeColors) {
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: 'rgba(255,255,255,0.34)',
     },
-    heroScopeText: { color: '#fff', fontSize: 9.5, fontWeight: '700' },
-    heroSub: { marginTop: 4, color: 'rgba(255,255,255,0.82)', fontSize: 10.5 },
+    heroScopeText: { color: '#fff', fontSize: 9, fontWeight: '700' },
+    heroSub: { marginTop: 4, color: 'rgba(255,255,255,0.82)', fontSize: 10 },
     heroButton: {
-      width: 36,
-      height: 36,
-      borderRadius: 12,
+      width: 34,
+      height: 34,
+      borderRadius: 11,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: 'rgba(255,255,255,0.18)',
     },
+    providerSwitchBtn: {
+      height: 34,
+      paddingHorizontal: 8,
+      borderRadius: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: 'rgba(255,255,255,0.2)',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: 'rgba(255,255,255,0.36)',
+    },
+    providerSwitchText: { color: '#fff', fontSize: 10.5, fontWeight: '800' },
     heroStats: {
       flexDirection: 'row',
       alignItems: 'center',
-      marginTop: 16,
-      paddingVertical: 11,
-      paddingHorizontal: 8,
+      marginTop: 14,
+      paddingVertical: 10,
+      paddingHorizontal: 6,
       borderRadius: 16,
       backgroundColor: 'rgba(255,255,255,0.14)',
     },
-    heroStat: { flex: 1, alignItems: 'center' },
-    heroStatLabel: { color: 'rgba(255,255,255,0.72)', fontSize: 9 },
-    heroStatValue: { marginTop: 3, color: '#fff', fontSize: 13.5, fontWeight: '800' },
+    heroStat: { flex: 1, alignItems: 'center', paddingHorizontal: 2 },
+    heroStatLabel: { color: 'rgba(255,255,255,0.72)', fontSize: 8.5 },
+    heroStatValue: { marginTop: 3, color: '#fff', fontSize: 12.5, fontWeight: '800' },
     heroDivider: { width: StyleSheet.hairlineWidth, height: 22, backgroundColor: 'rgba(255,255,255,0.3)' },
-    body: { marginTop: -14, paddingHorizontal: 14 },
-    deviceCard: {
-      marginTop: 14,
-      padding: 16,
-      borderRadius: 22,
-      shadowColor: colors.green,
-      shadowOpacity: 0.25,
-      shadowRadius: 16,
-      shadowOffset: { width: 0, height: 8 },
-      elevation: 5,
+    body: { marginTop: 10, paddingHorizontal: 14 },
+    embeddedHeroWrap: { marginTop: 10, marginHorizontal: 14 },
+    embeddedOverview: { borderRadius: 20 },
+    embeddedOverviewContent: { paddingHorizontal: 13, paddingVertical: 11 },
+    embeddedTopRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    embeddedTitleGroup: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 9 },
+    embeddedOverviewIcon: {
+      width: 34,
+      height: 34,
+      borderRadius: 12,
+      borderWidth: StyleSheet.hairlineWidth,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
+    embeddedOverviewTitle: { fontFamily: 'serif', fontSize: 16, lineHeight: 20, fontWeight: '700' },
+    embeddedOverviewSub: { marginTop: 1, fontFamily: 'sans-serif', fontSize: 10.5 },
+    embeddedSwitch: {
+      height: 32,
+      paddingHorizontal: 9,
+      borderRadius: 12,
+      borderWidth: StyleSheet.hairlineWidth,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      flexShrink: 0,
+    },
+    embeddedSwitchText: { fontFamily: 'sans-serif-medium', fontSize: 10.5, fontWeight: '700' },
+    embeddedIconBtn: {
+      width: 32,
+      height: 32,
+      borderRadius: 12,
+      borderWidth: StyleSheet.hairlineWidth,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    embeddedStats: {
+      marginTop: 10,
+      paddingTop: 9,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    embeddedStat: { flex: 1, alignItems: 'center', paddingHorizontal: 2 },
+    embeddedStatLabel: { fontFamily: 'sans-serif-medium', fontSize: 9.5, fontWeight: '600' },
+    embeddedStatValue: { marginTop: 2, fontFamily: 'sans-serif-medium', fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
+    embeddedDivider: { width: StyleSheet.hairlineWidth, height: 22 },
+    deviceCard: { marginTop: 14, borderRadius: 22 },
+    deviceCardContent: { padding: 16 },
     deviceTopRow: { flexDirection: 'row', alignItems: 'center', gap: 11 },
     deviceIconWrap: {
       width: 44,
@@ -2022,17 +2457,19 @@ function createStyles(colors: ThemeColors) {
       borderRadius: 15,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: 'rgba(255,255,255,0.2)',
+      backgroundColor: colors.indigoSoft,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.line,
     },
-    deviceTitle: { color: '#fff', fontSize: 15, fontWeight: '800' },
-    deviceSub: { marginTop: 3, color: 'rgba(255,255,255,0.8)', fontSize: 10 },
+    deviceTitle: { color: colors.text, fontFamily: 'serif', fontSize: 16, fontWeight: '700' },
+    deviceSub: { marginTop: 3, color: colors.muted, fontFamily: 'sans-serif', fontSize: 11 },
     deviceMenuBtn: {
       width: 32,
       height: 32,
       borderRadius: 11,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: 'rgba(255,255,255,0.16)',
+      backgroundColor: colors.surfaceAlt,
     },
     devicePillRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
     devicePill: {
@@ -2042,12 +2479,12 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: 9,
       paddingVertical: 4,
       borderRadius: 999,
-      backgroundColor: 'rgba(255,255,255,0.2)',
+      backgroundColor: colors.surfaceAlt,
     },
     devicePillDot: { width: 6, height: 6, borderRadius: 3 },
-    devicePillText: { color: '#fff', fontSize: 9.5, fontWeight: '700' },
-    deviceRate: { color: 'rgba(255,255,255,0.9)', fontSize: 10, fontWeight: '600' },
-    deviceSn: { marginLeft: 'auto', color: 'rgba(255,255,255,0.72)', fontSize: 9 },
+    devicePillText: { color: colors.text, fontFamily: 'sans-serif-medium', fontSize: 10, fontWeight: '700' },
+    deviceRate: { color: colors.muted, fontFamily: 'sans-serif-medium', fontSize: 10, fontWeight: '600' },
+    deviceSn: { marginLeft: 'auto', color: colors.subtle, fontFamily: 'sans-serif', fontSize: 9.5 },
     deviceActionRow: { marginTop: 14 },
     mainButton: {
       height: 46,
@@ -2056,21 +2493,22 @@ function createStyles(colors: ThemeColors) {
       alignItems: 'center',
       justifyContent: 'center',
       gap: 8,
-      backgroundColor: '#fff',
+      backgroundColor: colors.indigo,
     },
-    mainButtonText: { color: colors.green, fontSize: 13.5, fontWeight: '800' },
-    deviceNotice: { marginTop: 9, color: 'rgba(255,255,255,0.86)', fontSize: 10 },
+    mainButtonText: { color: colors.onAccent, fontFamily: 'sans-serif-medium', fontSize: 13.5, fontWeight: '700' },
+    deviceNotice: { marginTop: 9, color: colors.muted, fontFamily: 'sans-serif', fontSize: 10.5 },
     activeBox: { marginTop: 14, alignItems: 'center' },
-    activeLabel: { color: 'rgba(255,255,255,0.85)', fontSize: 10.5, fontWeight: '700' },
+    activeLabel: { color: colors.muted, fontFamily: 'sans-serif-medium', fontSize: 10.5, fontWeight: '700' },
     activeTimer: {
       marginTop: 4,
-      color: '#fff',
+      color: colors.text,
+      fontFamily: 'sans-serif-medium',
       fontSize: 34,
       fontWeight: '800',
       letterSpacing: 1,
       fontVariant: ['tabular-nums'],
     },
-    activeHint: { color: 'rgba(255,255,255,0.76)', fontSize: 9.5, marginTop: 2 },
+    activeHint: { color: colors.muted, fontFamily: 'sans-serif', fontSize: 10, marginTop: 2 },
     stopButton: {
       marginTop: 12,
       height: 46,
@@ -2080,7 +2518,7 @@ function createStyles(colors: ThemeColors) {
       alignItems: 'center',
       justifyContent: 'center',
       gap: 8,
-      backgroundColor: '#fff',
+      backgroundColor: colors.redSoft,
     },
     stopButtonText: { color: colors.red, fontSize: 13.5, fontWeight: '800' },
     warnBox: {
@@ -2129,11 +2567,7 @@ function createStyles(colors: ThemeColors) {
       padding: 13,
       borderRadius: 17,
       backgroundColor: colors.surface,
-      shadowColor: colors.shadow,
-      shadowOpacity: 0.05,
-      shadowRadius: 14,
-      shadowOffset: { width: 0, height: 6 },
-      elevation: 2,
+      boxShadow: '0px 6px 14px rgba(0,0,0,0.05)',
     },
     balanceIcon: {
       width: 40,
@@ -2267,17 +2701,8 @@ function createStyles(colors: ThemeColors) {
     emptyText: { color: colors.subtle, fontSize: 10.5, textAlign: 'center' },
     // 饮水机双卡片
     drinkRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
-    miniCard: {
-      flex: 1,
-      borderRadius: 20,
-      overflow: 'hidden',
-      backgroundColor: colors.surface,
-      shadowColor: colors.shadow,
-      shadowOpacity: 0.08,
-      shadowRadius: 14,
-      shadowOffset: { width: 0, height: 6 },
-      elevation: 3,
-    },
+    miniCard: { flex: 1, borderRadius: 20 },
+    miniCardContent: { flex: 1 },
     miniHead: { padding: 12 },
     miniTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     miniIcon: {
@@ -2286,12 +2711,14 @@ function createStyles(colors: ThemeColors) {
       borderRadius: 10,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: 'rgba(255,255,255,0.2)',
+      backgroundColor: colors.indigoSoft,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.line,
     },
-    miniTitle: { flex: 1, color: '#fff', fontSize: 13.5, fontWeight: '800' },
+    miniTitle: { flex: 1, color: colors.text, fontFamily: 'serif', fontSize: 14, fontWeight: '700' },
     miniPillRow: { marginTop: 9 },
-    miniDeviceName: { marginTop: 8, color: '#fff', fontSize: 11.5, fontWeight: '700' },
-    miniDeviceSub: { marginTop: 2, color: 'rgba(255,255,255,0.78)', fontSize: 8.5 },
+    miniDeviceName: { marginTop: 8, color: colors.text, fontFamily: 'sans-serif-medium', fontSize: 11.5, fontWeight: '700' },
+    miniDeviceSub: { marginTop: 2, color: colors.muted, fontFamily: 'sans-serif', fontSize: 9.5 },
     miniBody: { padding: 11 },
     miniRate: { color: colors.muted, fontSize: 9.5 },
     miniMainBtn: {
@@ -2302,12 +2729,13 @@ function createStyles(colors: ThemeColors) {
       alignItems: 'center',
       justifyContent: 'center',
       gap: 5,
-      backgroundColor: colors.sky,
+      backgroundColor: colors.indigo,
     },
-    miniMainText: { color: '#fff', fontSize: 11, fontWeight: '800' },
+    miniMainText: { color: colors.onAccent, fontFamily: 'sans-serif-medium', fontSize: 11, fontWeight: '700' },
     miniTimer: {
       color: colors.text,
       fontSize: 22,
+      fontFamily: 'sans-serif-medium',
       fontWeight: '800',
       textAlign: 'center',
       fontVariant: ['tabular-nums'],
@@ -2325,51 +2753,95 @@ function createStyles(colors: ThemeColors) {
     },
     miniStopText: { color: colors.red, fontSize: 11, fontWeight: '800' },
     // 电费
-    elecCard: {
-      marginTop: 14,
-      padding: 16,
-      borderRadius: 22,
-      shadowColor: colors.amber,
-      shadowOpacity: 0.25,
-      shadowRadius: 16,
-      shadowOffset: { width: 0, height: 8 },
-      elevation: 5,
+    meterBlock: { marginTop: 12 },
+    meterStrip: { gap: 8, paddingRight: 4, paddingBottom: 2 },
+    meterChip: {
+      minWidth: 104,
+      maxWidth: 150,
+      paddingHorizontal: 11,
+      paddingVertical: 9,
+      borderRadius: 16,
+      borderWidth: 1,
     },
+    meterChipTop: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+    meterChipLabel: { fontFamily: 'sans-serif-medium', fontSize: 11, fontWeight: '700' },
+    meterChipValue: {
+      marginTop: 4,
+      fontFamily: 'sans-serif-medium',
+      fontSize: 16,
+      fontWeight: '700',
+      fontVariant: ['tabular-nums'],
+    },
+    meterChipSub: { marginTop: 1, color: colors.muted, fontFamily: 'sans-serif', fontSize: 9.5 },
+    meterAddChip: {
+      minWidth: 104,
+      paddingHorizontal: 11,
+      paddingVertical: 9,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderStyle: 'dashed',
+      alignItems: 'flex-start',
+      justifyContent: 'center',
+      gap: 2,
+    },
+    meterAddText: {
+      marginTop: 2,
+      color: colors.amber,
+      fontFamily: 'sans-serif-medium',
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    meterAddSub: { color: colors.subtle, fontFamily: 'sans-serif', fontSize: 9 },
+    meterHint: {
+      marginTop: 5,
+      color: colors.subtle,
+      fontFamily: 'sans-serif',
+      fontSize: 9.5,
+    },
+    lowBadge: {
+      paddingHorizontal: 6,
+      paddingVertical: 1,
+      borderRadius: 6,
+      backgroundColor: colors.redSoft,
+    },
+    lowBadgeText: { color: colors.red, fontFamily: 'sans-serif-medium', fontSize: 9, fontWeight: '700' },
+    elecCard: { marginTop: 14, borderRadius: 22 },
+    elecCardContent: { padding: 16 },
     elecHead: { flexDirection: 'row', alignItems: 'flex-start' },
-    elecLabel: { color: 'rgba(255,255,255,0.85)', fontSize: 10.5, fontWeight: '700' },
-    elecValue: { marginTop: 3, color: '#fff', fontSize: 34, fontWeight: '800' },
-    elecUnit: { color: 'rgba(255,255,255,0.85)', fontSize: 13, fontWeight: '700' },
-    elecRoom: { marginTop: 3, color: 'rgba(255,255,255,0.86)', fontSize: 10 },
+    elecLabel: { color: colors.muted, fontFamily: 'sans-serif-medium', fontSize: 10.5, fontWeight: '700' },
+    elecValue: { marginTop: 3, color: colors.text, fontFamily: 'sans-serif-medium', fontSize: 32, fontWeight: '700', fontVariant: ['tabular-nums'] },
+    elecUnit: { color: colors.muted, fontFamily: 'sans-serif-medium', fontSize: 13, fontWeight: '700' },
+    elecRoom: { marginTop: 3, color: colors.muted, fontFamily: 'sans-serif', fontSize: 10.5 },
     elecRefresh: {
       width: 34,
       height: 34,
       borderRadius: 11,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: 'rgba(255,255,255,0.2)',
+      backgroundColor: colors.surfaceAlt,
     },
     elecProgressWrap: { marginTop: 13 },
     elecProgressTrack: {
       height: 7,
       borderRadius: 4,
-      backgroundColor: 'rgba(255,255,255,0.28)',
+      backgroundColor: colors.surfaceAlt,
       overflow: 'hidden',
     },
-    elecProgressBar: { height: '100%', borderRadius: 4, backgroundColor: '#fff' },
+    elecProgressBar: { height: '100%', borderRadius: 4, backgroundColor: colors.amber },
     elecProgressLabels: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 5 },
-    elecProgressText: { color: 'rgba(255,255,255,0.85)', fontSize: 9 },
+    elecProgressText: { color: colors.muted, fontFamily: 'sans-serif', fontSize: 9.5 },
     elecStatRow: {
       flexDirection: 'row',
       alignItems: 'center',
       marginTop: 12,
       paddingTop: 11,
       borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: 'rgba(255,255,255,0.3)',
+      borderTopColor: colors.line,
     },
     elecStat: { flex: 1, alignItems: 'center' },
-    elecStatLabel: { color: 'rgba(255,255,255,0.75)', fontSize: 8.5 },
-    elecStatValue: { marginTop: 2, color: '#fff', fontSize: 11.5, fontWeight: '800' },
-    elecStatDivider: { width: StyleSheet.hairlineWidth, height: 20, backgroundColor: 'rgba(255,255,255,0.3)' },
+    elecStatLabel: { color: colors.muted, fontFamily: 'sans-serif-medium', fontSize: 9, fontWeight: '600' },
+    elecStatValue: { marginTop: 2, color: colors.text, fontFamily: 'sans-serif-medium', fontSize: 11.5, fontWeight: '700' },
+    elecStatDivider: { width: StyleSheet.hairlineWidth, height: 20, backgroundColor: colors.line },
     elecActions: { flexDirection: 'row', gap: 10, marginTop: 12 },
     elecPayBtn: {
       flex: 1.4,
@@ -2415,6 +2887,7 @@ function createStyles(colors: ThemeColors) {
       marginTop: 6,
       color: colors.muted,
       fontSize: 10.5,
+      fontFamily: 'sans-serif',
       lineHeight: 17,
       textAlign: 'center',
     },
@@ -2454,6 +2927,7 @@ function createStyles(colors: ThemeColors) {
       marginTop: 12,
       color: colors.muted,
       fontSize: 9.5,
+      fontFamily: 'sans-serif-medium',
       lineHeight: 15,
       textAlign: 'center',
       paddingHorizontal: 8,
@@ -2545,6 +3019,7 @@ function createStyles(colors: ThemeColors) {
       marginBottom: 6,
       color: colors.muted,
       fontSize: 10.5,
+      fontFamily: 'sans-serif-medium',
       fontWeight: '700',
     },
     inputWrap: {
@@ -2584,6 +3059,7 @@ function createStyles(colors: ThemeColors) {
       marginBottom: 4,
       color: colors.subtle,
       fontSize: 9,
+      fontFamily: 'sans-serif-medium',
       lineHeight: 14,
     },
     manageOption: {
@@ -2612,3 +3088,5 @@ function useStyles() {
   const { colors } = useTheme()
   return useMemo(() => createStyles(colors), [colors])
 }
+
+export default memo(UtilityScreen)

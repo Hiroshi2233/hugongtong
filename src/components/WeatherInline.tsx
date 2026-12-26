@@ -118,6 +118,7 @@ const styles = StyleSheet.create({
   location: {
     color: 'rgba(255,255,255,0.9)',
     fontSize: 9.5,
+    fontFamily: 'sans-serif',
     fontWeight: '600',
     textShadowColor: 'rgba(8,16,40,0.4)',
     textShadowOffset: { width: 0, height: 1 },
@@ -131,6 +132,7 @@ const styles = StyleSheet.create({
   temp: {
     color: '#fff',
     fontSize: 38,
+    fontFamily: 'sans-serif-medium',
     fontWeight: '800',
     letterSpacing: -1.2,
     lineHeight: 41,
@@ -142,12 +144,14 @@ const styles = StyleSheet.create({
     marginTop: 3,
     color: '#fff',
     fontSize: 17,
+    fontFamily: 'sans-serif',
     fontWeight: '700',
   },
   text: {
     marginTop: 2,
     color: 'rgba(255,255,255,0.96)',
     fontSize: 11.5,
+    fontFamily: 'sans-serif',
     fontWeight: '700',
     textShadowColor: 'rgba(8,16,40,0.45)',
     textShadowOffset: { width: 0, height: 1 },
@@ -157,6 +161,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
     color: 'rgba(255,255,255,0.72)',
     fontSize: 8.5,
+    fontFamily: 'sans-serif-medium',
     textShadowColor: 'rgba(8,16,40,0.45)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 4,
@@ -175,6 +180,7 @@ const styles = StyleSheet.create({
     minHeight: 11,
     color: 'rgba(255,255,255,0.92)',
     fontSize: 8.5,
+    fontFamily: 'sans-serif',
     lineHeight: 11,
     fontWeight: '600',
   },
@@ -187,10 +193,12 @@ const styles = StyleSheet.create({
   chartTitle: {
     color: 'rgba(255,255,255,0.64)',
     fontSize: 7.5,
+    fontFamily: 'serif',
   },
   chartTotal: {
     color: 'rgba(255,255,255,0.9)',
     fontSize: 7.5,
+    fontFamily: 'sans-serif',
     fontWeight: '700',
   },
   bars: {
@@ -220,6 +228,7 @@ const styles = StyleSheet.create({
     flex: 1,
     color: 'rgba(255,255,255,0.52)',
     fontSize: 6,
+    fontFamily: 'sans-serif-medium',
     textAlign: 'center',
   },
 })

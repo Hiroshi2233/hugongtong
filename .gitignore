@@ -53,3 +53,10 @@ yarn-error.*
 *.aab
 *.idsig
 *.keystore
+
+# local notes / QA artifacts
+TAKEOVER.md
+screenshots/
+design-samples/
+*.log
+modules/*/android/build/

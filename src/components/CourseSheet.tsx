@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
+import { PressableScale } from './PressableScale'
 import {
   BookOpen,
   Clock3,
@@ -24,6 +25,7 @@ import Animated, {
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -32,7 +34,7 @@ import type { ThemeColors } from '../theme'
 import { useApp } from '../state/AppProvider'
 import { useTheme } from '../state/ThemeProvider'
 import { sessionTime, weeksLabel } from '../utils/course'
-import { WEEKDAYS, weekdayCN } from '../utils/date'
+import { WEEKDAYS, isoDate, weekdayCN } from '../utils/date'
 import { buildPeriodTimes, periodHour } from '../utils/schedule'
 import { precipLabel, WEATHER_TEXT } from '../services/weather'
 import { WeatherIcon } from './WeatherIcon'
@@ -45,7 +47,7 @@ export function CourseSheet({
   onClose: () => void
 }) {
   const { schedule, weather } = useApp()
-  const { colors, courseColors } = useTheme()
+  const { colors, courseColors, motion } = useTheme()
   const styles = useStyles()
   const insets = useSafeAreaInsets()
   const { width, height } = useWindowDimensions()
@@ -60,16 +62,13 @@ export function CourseSheet({
     opacity.value = 0
     const timer = setTimeout(() => {
       opacity.value = withTiming(1, {
-        duration: 220,
+        duration: motion.duration.base,
         easing: Easing.out(Easing.quad),
       })
-      translateY.value = withTiming(0, {
-        duration: 320,
-        easing: Easing.bezier(0.16, 1, 0.3, 1),
-      })
+      translateY.value = withSpring(0, motion.spring)
     }, 16)
     return () => clearTimeout(timer)
-  }, [data, height, opacity, translateY])
+  }, [data, height, motion.duration.base, motion.spring, opacity, translateY])
 
   const backdropStyle = useAnimatedStyle(() => ({
     opacity: opacity.value,
@@ -84,13 +83,13 @@ export function CourseSheet({
     closing.current = true
     translateY.value = withTiming(
       height,
-      { duration: 240, easing: Easing.in(Easing.cubic) },
+      { duration: motion.close, easing: Easing.in(Easing.cubic) },
       (finished) => {
         if (finished) runOnJS(onClose)()
       },
     )
     opacity.value = withTiming(0, {
-      duration: 200,
+      duration: motion.close,
       easing: Easing.in(Easing.quad),
     })
   }
@@ -100,10 +99,21 @@ export function CourseSheet({
 
   const { course, session, date } = data
   const color = courseColors[course.colorIndex % courseColors.length]
-  const day = weather.getDay(date)
   const times = buildPeriodTimes(schedule)
   const period = times[Math.min(session.start, times.length) - 1]
-  const hour = weather.getHour(date, periodHour(period))
+  // 只有今天的课才展示天气；没有数据时整块不渲染，也不出现占位符。
+  const isToday = isoDate(date) === isoDate(new Date())
+  const day = isToday ? weather.getDay(date) : null
+  const hour = isToday && period ? weather.getHour(date, periodHour(period)) : null
+  const weatherKind = hour?.kind ?? day?.kind ?? null
+  const weatherTemp = hour ? `${hour.temp}°` : day ? `${day.high}° / ${day.low}°` : ''
+  const weatherDesc = day
+    ? `${WEATHER_TEXT[day.kind]} · ${day.low}° ~ ${day.high}°`
+    : hour
+      ? WEATHER_TEXT[hour.kind]
+      : ''
+  const weatherWind = hour?.wind ?? day?.wind ?? ''
+  const hasWeather = Boolean(weatherKind && weatherTemp)
 
   return (
     <Modal
@@ -128,13 +138,14 @@ export function CourseSheet({
               styles.sheet,
               {
                 maxHeight: height * 0.82,
-                paddingBottom: 24 + insets.bottom,
+                paddingBottom: 18 + insets.bottom,
               },
             ]}
             onPress={() => undefined}
           >
           <View style={styles.grip} />
           <View style={styles.head}>
+            <View style={[styles.accent, { backgroundColor: colors.indigo }]} />
             <View style={[styles.icon, { backgroundColor: color.bg }]}>
               <BookOpen size={20} color={color.text} />
             </View>
@@ -144,54 +155,56 @@ export function CourseSheet({
                 {course.teacher} · {course.location}
               </Text>
             </View>
-            <Pressable onPress={requestClose} hitSlop={10} style={styles.close}>
+            <PressableScale onPress={requestClose} hitSlop={10} style={styles.close}>
               <X size={18} color={colors.muted} />
-            </Pressable>
+            </PressableScale>
           </View>
 
           <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
-            <Text style={styles.sectionLabel}>这节课的天气</Text>
-            <View style={styles.weatherCard}>
-              <View style={styles.weatherMain}>
-                {hour ? (
-                  <WeatherIcon kind={hour.kind} size={30} />
-                ) : (
-                  <View style={{ width: 30, height: 30 }} />
-                )}
-                <View>
-                  <Text style={styles.temp}>{hour ? `${hour.temp}°` : '--'}</Text>
-                  <Text style={styles.weatherText}>
-                    {day
-                      ? `${WEATHER_TEXT[day.kind]} · ${day.low}° ~ ${day.high}°`
-                      : '暂无该日天气预报'}
-                  </Text>
+            {hasWeather ? (
+              <>
+                <Text style={styles.sectionLabel}>这节课的天气</Text>
+                <View style={styles.weatherCard}>
+                  <View style={styles.weatherMain}>
+                    {weatherKind ? <WeatherIcon kind={weatherKind} size={30} /> : null}
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.temp}>{weatherTemp}</Text>
+                      {weatherDesc ? <Text style={styles.weatherText}>{weatherDesc}</Text> : null}
+                    </View>
+                  </View>
+                  <View style={styles.metaGrid}>
+                    {hour ? (
+                      <View style={styles.metaItem}>
+                        <Umbrella size={12} color={colors.muted} />
+                        <Text style={styles.metaText}>
+                          {precipLabel(hour.kind)} {hour.pop}%
+                        </Text>
+                      </View>
+                    ) : null}
+                    {day && day.humidity > 0 ? (
+                      <View style={styles.metaItem}>
+                        <Droplets size={12} color={colors.muted} />
+                        <Text style={styles.metaText}>湿度 {day.humidity}%</Text>
+                      </View>
+                    ) : null}
+                    {weatherWind ? (
+                      <View style={styles.metaItem}>
+                        <Wind size={12} color={colors.muted} />
+                        <Text style={styles.metaText}>风力 {weatherWind}</Text>
+                      </View>
+                    ) : null}
+                    {hour ? (
+                      <View style={styles.metaItem}>
+                        <Thermometer size={12} color={colors.muted} />
+                        <Text style={styles.metaText}>
+                          体感 {hour.feels ?? hour.temp}°
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
                 </View>
-              </View>
-              {hour && day && (
-                <View style={styles.metaGrid}>
-                  <View style={styles.metaItem}>
-                    <Umbrella size={12} color={colors.muted} />
-                    <Text style={styles.metaText}>
-                      {precipLabel(hour.kind)} {hour.pop}%
-                    </Text>
-                  </View>
-                  <View style={styles.metaItem}>
-                    <Droplets size={12} color={colors.muted} />
-                    <Text style={styles.metaText}>湿度 {day.humidity}%</Text>
-                  </View>
-                  <View style={styles.metaItem}>
-                    <Wind size={12} color={colors.muted} />
-                    <Text style={styles.metaText}>风力 {hour.wind ?? day.wind}</Text>
-                  </View>
-                  <View style={styles.metaItem}>
-                    <Thermometer size={12} color={colors.muted} />
-                    <Text style={styles.metaText}>
-                      体感 {hour.feels ?? hour.temp}°
-                    </Text>
-                  </View>
-                </View>
-              )}
-            </View>
+              </>
+            ) : null}
 
             <View style={styles.infoList}>
               <View style={styles.infoRow}>
@@ -230,9 +243,9 @@ export function CourseSheet({
               </View>
             </View>
 
-            <Pressable style={styles.button} onPress={requestClose}>
+            <PressableScale style={styles.button} onPress={requestClose}>
               <Text style={styles.buttonText}>知道了</Text>
-            </Pressable>
+            </PressableScale>
           </ScrollView>
           </Pressable>
         </Animated.View>
@@ -264,31 +277,46 @@ function createStyles(colors: ThemeColors) {
   },
   sheetWrap: {
     width: '100%',
+    paddingHorizontal: 10,
+    paddingBottom: 10,
   },
   sheet: {
     width: '100%',
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    borderBottomLeftRadius: 26,
+    borderBottomRightRadius: 26,
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    boxShadow: '0px 12px 26px rgba(46,36,22,0.2)',
   },
   scroll: {
     flexShrink: 1,
   },
   grip: {
     alignSelf: 'center',
-    width: 38,
+    width: 42,
     height: 4,
     borderRadius: 2,
     backgroundColor: colors.line,
-    marginBottom: 14,
+    marginBottom: 12,
+  },
+  accent: {
+    width: 4,
+    height: 34,
+    borderRadius: 2,
   },
   head: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 11,
-    marginBottom: 18,
+    gap: 10,
+    marginBottom: 14,
+    paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.line,
   },
   icon: {
     width: 42,
@@ -303,17 +331,19 @@ function createStyles(colors: ThemeColors) {
   title: {
     color: colors.text,
     fontSize: 18,
+    fontFamily: 'serif',
     fontWeight: '800',
   },
   sub: {
     marginTop: 3,
     color: colors.muted,
     fontSize: 10,
+    fontFamily: 'sans-serif-medium',
   },
   close: {
-    width: 32,
-    height: 32,
-    borderRadius: 11,
+    width: 34,
+    height: 34,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surfaceAlt,
@@ -322,6 +352,7 @@ function createStyles(colors: ThemeColors) {
     marginBottom: 8,
     color: colors.muted,
     fontSize: 10.5,
+    fontFamily: 'sans-serif-medium',
     fontWeight: '700',
   },
   weatherCard: {
@@ -337,12 +368,14 @@ function createStyles(colors: ThemeColors) {
   temp: {
     color: colors.text,
     fontSize: 22,
+    fontFamily: 'sans-serif-medium',
     fontWeight: '800',
   },
   weatherText: {
     marginTop: 2,
     color: colors.muted,
     fontSize: 10,
+    fontFamily: 'sans-serif',
   },
   metaGrid: {
     flexDirection: 'row',
@@ -358,6 +391,7 @@ function createStyles(colors: ThemeColors) {
   metaText: {
     color: colors.muted,
     fontSize: 9.5,
+    fontFamily: 'sans-serif-medium',
   },
   infoList: {
     marginTop: 18,
@@ -374,25 +408,29 @@ function createStyles(colors: ThemeColors) {
   infoLabel: {
     color: colors.subtle,
     fontSize: 9.5,
+    fontFamily: 'sans-serif-medium',
   },
   infoValue: {
     marginTop: 3,
     color: colors.text,
     fontSize: 11.5,
+    fontFamily: 'sans-serif-medium',
     lineHeight: 17,
   },
   button: {
-    marginTop: 24,
+    marginTop: 20,
     height: 46,
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.indigo,
+    boxShadow: '0px 6px 12px rgba(34,52,44,0.2)',
   },
   buttonText: {
     color: colors.onAccent,
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: 'sans-serif',
+    fontWeight: '800',
   },
   })
 }

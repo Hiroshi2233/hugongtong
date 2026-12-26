@@ -8,7 +8,7 @@ module.exports = function withShortCmakePath(config) {
     const block = `
     externalNativeBuild {
         cmake {
-            buildStagingDirectory = file("$rootDir/../.cmake")
+            buildStagingDirectory = file(System.getenv("ZHIKE_CMAKE_STAGING") ?: "$rootDir/../.cmake")
         }
     }
 `

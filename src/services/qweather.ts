@@ -531,10 +531,10 @@ export async function fetchQWeather(
   const lat = location.lat.toFixed(2)
   const lon = location.lon.toFixed(2)
   const v1 = `/weather/v1`
-  const minutelyPath = `/v7/minutely/5m?location=${lon},${lat}`
 
   try {
-    const [now, hourly, daily, minutely] = await Promise.all([
+    // 分钟级降水（minutely/5m）目前没有页面使用，不再请求，减少额度消耗。
+    const [now, hourly, daily] = await Promise.all([
       getJson<QWeatherV1Current>(
         `${v1}/current/${lat}/${lon}?localTime=true`,
         key,
@@ -550,7 +550,6 @@ export async function fetchQWeather(
         key,
         signal,
       ),
-      getJson<QWeatherMinutely>(minutelyPath, key, signal).catch(() => null),
     ])
 
     if (signal?.aborted) throw new Error('天气请求已取消')
@@ -562,13 +561,13 @@ export async function fetchQWeather(
       now,
       hourly.hours,
       daily.days,
-      minutely,
+      null,
     )
   } catch (v1Error) {
     if (signal?.aborted) throw new Error('天气请求已取消')
     try {
       const point = `${lon},${lat}`
-      const [now, hourly, daily, minutely] = await Promise.all([
+      const [now, hourly, daily] = await Promise.all([
         getJson<QWeatherNow>(
           `/v7/weather/now?location=${point}`,
           key,
@@ -584,10 +583,9 @@ export async function fetchQWeather(
           key,
           signal,
         ),
-        getJson<QWeatherMinutely>(minutelyPath, key, signal).catch(() => null),
       ])
       if (signal?.aborted) throw new Error('天气请求已取消')
-      return normalizeQWeatherV7(location, now, hourly, daily, minutely)
+      return normalizeQWeatherV7(location, now, hourly, daily, null)
     } catch (v7Error) {
       if (signal?.aborted) throw new Error('天气请求已取消')
       const message =

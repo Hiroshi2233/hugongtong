@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { PressableScale } from '../components/PressableScale'
 import { router } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import {
@@ -16,7 +17,6 @@ import {
 import {
   LayoutAnimation,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -124,9 +124,9 @@ export default function ScheduleScreen() {
     <View style={styles.root}>
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
       <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
-        <Pressable onPress={() => router.back()} style={styles.back} hitSlop={8}>
+        <PressableScale onPress={() => router.back()} style={styles.back} hitSlop={8}>
           <ChevronLeft size={20} color={colors.text} />
-        </Pressable>
+        </PressableScale>
         <View>
           <Text style={styles.title}>作息时间</Text>
           <Text style={styles.subtitle}>按上午 / 下午 / 晚上分段设置</Text>
@@ -204,7 +204,7 @@ export default function ScheduleScreen() {
               const value = index + 1
               const active = schedule.weekStart === value
               return (
-                <Pressable
+                <PressableScale
                   key={label}
                   onPress={() => patch({ weekStart: value })}
                   style={[styles.weekChip, active && styles.weekChipActive]}
@@ -212,7 +212,7 @@ export default function ScheduleScreen() {
                   <Text style={[styles.weekText, active && styles.weekTextActive]}>
                     {label}
                   </Text>
-                </Pressable>
+                </PressableScale>
               )
             })}
           </ScrollView>
@@ -228,7 +228,7 @@ export default function ScheduleScreen() {
             const groups = courseGroupSizes(count)
             return (
               <View key={block.key} style={styles.acc}>
-                <Pressable style={styles.accHead} onPress={() => toggle(block.key)}>
+                <PressableScale style={styles.accHead} onPress={() => toggle(block.key)}>
                   <View style={[styles.accIcon, { backgroundColor: `${block.tint}18` }]}>
                     <Icon size={16} color={block.tint} />
                   </View>
@@ -245,7 +245,7 @@ export default function ScheduleScreen() {
                       transform: [{ rotate: expanded ? '180deg' : '0deg' }],
                     }}
                   />
-                </Pressable>
+                </PressableScale>
 
                 {expanded && (
                   <View style={styles.accBody}>
@@ -305,21 +305,19 @@ function createStyles(colors: ThemeColors) {
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surface,
-    shadowColor: colors.shadow,
-    shadowOpacity: 0.06,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 2,
+    boxShadow: '0px 5px 10px rgba(46,36,22,0.06)',
   },
   title: {
     color: colors.text,
     fontSize: 21,
+    fontFamily: 'serif',
     fontWeight: '800',
   },
   subtitle: {
     marginTop: 3,
     color: colors.muted,
     fontSize: 10,
+    fontFamily: 'serif',
   },
   groupTitle: {
     marginTop: 16,
@@ -327,6 +325,7 @@ function createStyles(colors: ThemeColors) {
     marginLeft: 22,
     color: colors.muted,
     fontSize: 10.5,
+    fontFamily: 'serif',
     fontWeight: '700',
   },
   card: {
@@ -361,6 +360,7 @@ function createStyles(colors: ThemeColors) {
   weekText: {
     color: colors.muted,
     fontSize: 10,
+    fontFamily: 'sans-serif',
   },
   weekTextActive: {
     color: colors.indigo,
@@ -386,12 +386,14 @@ function createStyles(colors: ThemeColors) {
   accTitle: {
     color: colors.text,
     fontSize: 13,
+    fontFamily: 'serif',
     fontWeight: '600',
   },
   accSub: {
     marginTop: 2,
     color: colors.subtle,
     fontSize: 9.5,
+    fontFamily: 'sans-serif-medium',
   },
   accBody: {
     paddingBottom: 10,
@@ -405,11 +407,13 @@ function createStyles(colors: ThemeColors) {
   accLabel: {
     color: colors.muted,
     fontSize: 11.5,
+    fontFamily: 'sans-serif-medium',
   },
   groupHint: {
     marginTop: 2,
     color: colors.subtle,
     fontSize: 9,
+    fontFamily: 'sans-serif-medium',
     lineHeight: 14,
   },
   timeInput: {
@@ -420,6 +424,7 @@ function createStyles(colors: ThemeColors) {
     backgroundColor: colors.surfaceAlt,
     color: colors.text,
     fontSize: 11.5,
+    fontFamily: 'sans-serif-medium',
     textAlign: 'center',
   },
   note: {
@@ -428,6 +433,7 @@ function createStyles(colors: ThemeColors) {
     textAlign: 'center',
     color: colors.subtle,
     fontSize: 9.5,
+    fontFamily: 'sans-serif-medium',
     lineHeight: 16,
   },
   })

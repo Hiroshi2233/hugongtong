@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
+import { router, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as Clipboard from 'expo-clipboard'
 import { StatusBar } from 'expo-status-bar'
@@ -7,6 +7,8 @@ import { LinearGradient } from 'expo-linear-gradient'
 import {
   Activity,
   AlertTriangle,
+  ArrowLeftRight,
+  ChevronDown,
   BatteryCharging,
   Bookmark,
   BookOpen,
@@ -25,9 +27,11 @@ import {
   QrCode,
   ReceiptText,
   RefreshCw,
+  Shirt,
   Square,
   Unlink,
   Wallet,
+  WashingMachine,
   X,
   Zap,
 } from 'lucide-react-native'
@@ -52,16 +56,30 @@ import Svg, {
   Text as SvgText,
 } from 'react-native-svg'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated'
 import {
   SectionHeader,
+  Segmented,
   Sheet,
   StatusPill,
 } from '../../components/ui'
+import { LaundryView } from '../../components/LaundryPanel'
+import { FluidPopover, type FluidPopoverAnchor } from '../../components/FluidPopover'
+import { GlassSurface } from '../../components/PaperUI'
+import { PressableScale } from '../../components/PressableScale'
 import { RechargeSheet } from '../../components/RechargeSheet'
 import { appAlert } from '../../components/AppDialog'
 import { WASHPAYER_AI_PROMPT } from '../../constants/washpayerGuide'
 import { useTheme } from '../../state/ThemeProvider'
 import { useCharge, type BoundCharger } from '../../state/ChargeProvider'
+import { useLaundry } from '../../state/LaundryProvider'
 import * as W from '../../services/washpayer'
 import type { ThemeColors } from '../../theme'
 import { friendlyError } from '../../utils/errors'
@@ -224,6 +242,8 @@ function viaLabel(via?: string): string {
 const COMPLETED_HIDDEN_KEY = 'hgt.charge.completed.hidden.v1'
 const PAGE_SIZE = 4
 
+export type LifeTab = 'laundry' | 'charge'
+
 function recordAmount(record: W.WpRecord): number {
   return firstNumber(record.actualAmount, record.amount, record.order_amount) ?? 0
 }
@@ -240,11 +260,11 @@ function formatDurationText(value: unknown): string {
   return formatElapsed(num)
 }
 
-export default function ChargeScreen() {
+export function ChargeScreen({ embedded = false, mode: embeddedMode }: { embedded?: boolean; mode?: LifeTab } = {}) {
+  const nav = useRouter()
   const {
     hydrated,
     token,
-    userInfo,
     balance,
     currentUse,
     devices,
@@ -261,9 +281,23 @@ export default function ChargeScreen() {
     unbindCharger,
     invalidateToken,
   } = useCharge()
-  const { colors } = useTheme()
+  const { colors, mode, motion } = useTheme()
   const styles = useStyles()
+  const laundry = useLaundry()
   const insets = useSafeAreaInsets()
+  const [lifeTabState, setLifeTab] = useState<LifeTab>(embeddedMode ?? 'laundry')
+  const lifeTab: LifeTab = embedded && embeddedMode ? embeddedMode : lifeTabState
+  const [laundryRefreshKey, setLaundryRefreshKey] = useState(0)
+  const [laundryProviderSheet, setLaundryProviderSheet] = useState(false)
+  const [laundryProviderAnchor, setLaundryProviderAnchor] = useState<FluidPopoverAnchor | null>(null)
+  const laundrySwitchRef = useRef<ComponentRef<typeof Pressable>>(null)
+
+  const openLaundryProviderPopover = useCallback(() => {
+    laundrySwitchRef.current?.measureInWindow((x, y, width, height) => {
+      setLaundryProviderAnchor({ x, y, width, height })
+      setLaundryProviderSheet(true)
+    })
+  }, [])
   const [target, setTarget] = useState<string | null>(null)
   const [tokenSheet, setTokenSheet] = useState(false)
   const [tokenInput, setTokenInput] = useState('')
@@ -279,6 +313,32 @@ export default function ChargeScreen() {
   const [detailVisible, setDetailVisible] = useState(false)
   const [completedRecord, setCompletedRecord] = useState<W.WpRecord | null>(null)
   const prevActiveRef = useRef<string[]>([])
+  const lifeProgress = useSharedValue(0)
+  const [balanceHeight, setBalanceHeight] = useState(112)
+  const contentOpacity = useSharedValue(1)
+  const contentOffset = useSharedValue(0)
+
+  useEffect(() => {
+    lifeProgress.value = withSpring(lifeTab === 'charge' ? 1 : 0, motion.springSoft)
+    contentOpacity.value = 0.45
+    contentOffset.value = 6
+    contentOpacity.value = withTiming(1, { duration: motion.duration.base })
+    contentOffset.value = withSpring(0, motion.spring)
+  }, [contentOffset, contentOpacity, lifeProgress, lifeTab, motion])
+
+
+  const balanceStyle = useAnimatedStyle(() => ({
+    height: lifeProgress.value * balanceHeight,
+    opacity: interpolate(lifeProgress.value, [0, 0.45, 1], [0, 0.7, 1], Extrapolation.CLAMP),
+    transform: [
+      { translateY: interpolate(lifeProgress.value, [0, 1], [-4, 0], Extrapolation.CLAMP) },
+    ],
+  }))
+
+  const lifeContentStyle = useAnimatedStyle(() => ({
+    opacity: contentOpacity.value,
+    transform: [{ translateY: contentOffset.value }],
+  }))
   const params = useLocalSearchParams<{ openLogin?: string }>()
 
   const hideCompleted = useCallback(() => {
@@ -323,20 +383,26 @@ export default function ChargeScreen() {
     if (params.openLogin !== '1') return undefined
     const timer = setTimeout(() => {
       setTokenSheet(true)
-      router.setParams({ openLogin: '' })
+      nav.setParams({ openLogin: '' })
     }, 0)
     return () => clearTimeout(timer)
-  }, [params.openLogin])
+  }, [nav, params.openLogin])
 
   useFocusEffect(
     useCallback(() => {
       if (!token) return undefined
-      void refresh()
-      void refreshCurrent()
-      const timer = setInterval(() => {
+      let timer: ReturnType<typeof setInterval> | null = null
+      const startTimer = setTimeout(() => {
+        void refresh()
         void refreshCurrent()
-      }, 8000)
-      return () => clearInterval(timer)
+        timer = setInterval(() => {
+          void refreshCurrent()
+        }, 8000)
+      }, 250)
+      return () => {
+        clearTimeout(startTimer)
+        if (timer) clearInterval(timer)
+      }
     }, [token, refresh, refreshCurrent]),
   )
 
@@ -468,67 +534,262 @@ export default function ChargeScreen() {
   const totalSpend = records.reduce((sum, record) => sum + recordAmount(record), 0)
 
   return (
-    <View style={styles.root}>
-      <StatusBar style="light" />
+    <View style={[styles.root, { backgroundColor: 'transparent' }]}>
+      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
       <ScrollView
-        contentContainerStyle={{ paddingBottom: insets.bottom + 30 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + (embedded ? 116 : 122) }}
         showsVerticalScrollIndicator={false}
       >
+        {embedded ? (
+          <View style={styles.embeddedHeroWrap}>
+            <GlassSurface
+              style={styles.embeddedOverview}
+              contentStyle={styles.embeddedOverviewContent}
+              intensity={26}
+            >
+              <View style={styles.embeddedTopRow}>
+                <View style={styles.embeddedTitleGroup}>
+                  <View
+                    style={[
+                      styles.embeddedOverviewIcon,
+                      { backgroundColor: colors.indigoSoft, borderColor: colors.line },
+                    ]}
+                  >
+                    {lifeTab === 'charge' ? (
+                      <Wallet size={16} color={colors.indigo} />
+                    ) : (
+                      <WashingMachine size={16} color={colors.indigo} />
+                    )}
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[styles.embeddedTitle, { color: colors.text }]}>
+                      {lifeTab === 'charge' ? '充电钱包' : '洗衣设备'}
+                    </Text>
+                    <Text
+                      style={[styles.embeddedSub, { color: colors.muted }]}
+                      numberOfLines={1}
+                    >
+                      {lifeTab === 'charge'
+                        ? token
+                          ? '余额与近一年充电消费'
+                          : '登录后查看充电余额与记录'
+                        : laundry.provider === 'ujing'
+                          ? 'U净洗衣 · 扫码支付'
+                          : '社慧通洗衣 · 钱包支付'}
+                    </Text>
+                  </View>
+                </View>
+                {lifeTab === 'laundry' ? (
+                  <PressableScale
+                    ref={laundrySwitchRef}
+                    onPress={openLaundryProviderPopover}
+                    hitSlop={6}
+                    style={({ pressed }) => [
+                      styles.embeddedSwitch,
+                      { borderColor: colors.line, backgroundColor: colors.surfaceAlt },
+                      pressed && { opacity: 0.7 },
+                    ]}
+                  >
+                    <ArrowLeftRight size={12} color={colors.indigo} />
+                    <Text style={[styles.embeddedSwitchText, { color: colors.indigo }]}>
+                      {laundry.provider === 'ujing' ? 'U净' : '社慧通'}
+                    </Text>
+                    <ChevronDown size={11} color={colors.indigo} />
+                  </PressableScale>
+                ) : null}
+                {lifeTab === 'charge' && token ? (
+                  <PressableScale
+                    scaleTo={0.9}
+                    onPress={() => setRechargeSheet(true)}
+                    style={[
+                      styles.embeddedSwitch,
+                      { borderColor: colors.line, backgroundColor: colors.surfaceAlt },
+                    ]}
+                  >
+                    <Wallet size={12} color={colors.indigo} />
+                    <Text style={[styles.embeddedSwitchText, { color: colors.indigo }]}>
+                      充值
+                    </Text>
+                  </PressableScale>
+                ) : null}
+                <PressableScale
+                  scaleTo={0.88}
+                  onPress={() => {
+                    if (lifeTab === 'charge') {
+                      void refresh()
+                      void refreshCurrent()
+                    } else {
+                      setLaundryRefreshKey((value) => value + 1)
+                    }
+                  }}
+                  style={[
+                    styles.embeddedIconBtn,
+                    { borderColor: colors.line, backgroundColor: colors.surfaceAlt },
+                  ]}
+                  accessibilityLabel="刷新"
+                >
+                  {loading && lifeTab === 'charge' ? (
+                    <ActivityIndicator size="small" color={colors.indigo} />
+                  ) : (
+                    <RefreshCw size={15} color={colors.indigo} />
+                  )}
+                </PressableScale>
+                {lifeTab === 'charge' ? (
+                  <PressableScale
+                    scaleTo={0.88}
+                    onPress={scanToBind}
+                    style={[
+                      styles.embeddedIconBtn,
+                      { borderColor: colors.line, backgroundColor: colors.surfaceAlt },
+                    ]}
+                    accessibilityLabel="绑定充电设备"
+                  >
+                    <Link2 size={15} color={colors.indigo} />
+                  </PressableScale>
+                ) : null}
+              </View>
+
+              {lifeTab === 'charge' && token ? (
+                <View style={[styles.embeddedWalletRow, { borderTopColor: colors.line }]}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.embeddedStatLabel, { color: colors.muted }]}>
+                      充电钱包余额
+                    </Text>
+                    <Text style={[styles.embeddedBalance, { color: colors.text }]}>
+                      ¥{Number(balance || 0).toFixed(2)}
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={[styles.embeddedStatLabel, { color: colors.muted }]}>
+                      近一年消费
+                    </Text>
+                    <Text style={[styles.embeddedSpend, { color: colors.text }]}>
+                      ¥{totalSpend.toFixed(2)}
+                    </Text>
+                  </View>
+                </View>
+              ) : null}
+            </GlassSurface>
+          </View>
+        ) : (
         <LinearGradient
           colors={colors.hero}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
-          style={[styles.hero, { paddingTop: insets.top + 16 }]}
+          style={[styles.hero, embedded ? styles.heroEmbedded : { marginTop: insets.top + 8, paddingTop: 15 }]}
         >
           <View style={styles.heroTop}>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.heroTitle}>电动车充电</Text>
-              <Text style={styles.heroSub} numberOfLines={1}>
-                {token
-                  ? `${userInfo?.productName || '湖工后勤生活服务'}${userInfo?.nickname ? ` · ${userInfo.nickname}` : ''}`
-                  : '扫码充电 · 查看空闲端口 · 账单记录'}
-              </Text>
+              {!embedded ? (
+                <View style={styles.heroTitleRow}>
+                  <Text style={styles.heroTitle}>生活中心</Text>
+                </View>
+              ) : (
+                <Text style={styles.heroEmbeddedLabel}>
+                  {lifeTab === 'charge' ? '充电概览' : '洗衣概览'}
+                </Text>
+              )}
             </View>
-            <Pressable onPress={() => void refresh()} style={styles.heroButton} hitSlop={6}>
-              {loading ? (
+            {lifeTab === 'laundry' ? (
+              <PressableScale
+                ref={laundrySwitchRef}
+                onPress={openLaundryProviderPopover}
+                style={styles.heroSwitchBtn}
+                hitSlop={6}
+              >
+                <ArrowLeftRight size={12} color="#fff" />
+                <Text style={styles.heroSwitchText}>
+                  {laundry.provider === 'ujing' ? 'U净洗衣' : '社慧通洗衣'}
+                </Text>
+                <ChevronDown size={11} color="#fff" />
+              </PressableScale>
+            ) : null}
+            <PressableScale
+              onPress={() => {
+                if (lifeTab === 'charge') {
+                  void refresh()
+                  void refreshCurrent()
+                } else {
+                  setLaundryRefreshKey((value) => value + 1)
+                }
+              }}
+              style={styles.heroButton}
+              hitSlop={6}
+            >
+              {loading && lifeTab === 'charge' ? (
                 <ActivityIndicator size="small" color="#fff" />
               ) : (
                 <RefreshCw size={16} color="#fff" />
               )}
-            </Pressable>
-            <Pressable onPress={scanToBind} style={styles.heroButton} hitSlop={6}>
-              <Link2 size={16} color="#fff" />
-            </Pressable>
+            </PressableScale>
+            {lifeTab === 'charge' ? (
+              <PressableScale onPress={scanToBind} style={styles.heroButton} hitSlop={6}>
+                <Link2 size={16} color="#fff" />
+              </PressableScale>
+            ) : null}
           </View>
 
-          <View style={styles.balanceBox}>
-            <View style={styles.balanceHeadRow}>
-              <Text style={styles.balanceBoxLabel}>充电钱包余额</Text>
-              {token ? (
-                <Pressable onPress={() => setRechargeSheet(true)} style={styles.rechargePill}>
-                  <Wallet size={12} color="#fff" />
-                  <Text style={styles.rechargePillText}>钱包充值</Text>
-                </Pressable>
-              ) : null}
-            </View>
-            <Text style={styles.balanceBoxValue}>
-              {token ? `¥${Number(balance || 0).toFixed(2)}` : '未登录'}
-            </Text>
-            <View style={styles.spendRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.spendLabel}>总消费</Text>
-                <Text style={styles.spendValue}>
-                  {token ? `¥${totalSpend.toFixed(2)}` : '--'}
-                </Text>
+          <Animated.View
+            pointerEvents={lifeTab === 'charge' ? 'auto' : 'none'}
+            style={[styles.balanceClip, balanceStyle]}
+          >
+            <View
+              style={styles.balanceMeasure}
+              onLayout={(event) => {
+                const next = Math.round(event.nativeEvent.layout.height + 15)
+                setBalanceHeight((prev) => (prev === next ? prev : next))
+              }}
+            >
+            <View style={styles.balanceBox}>
+              <View style={styles.balanceHeadRow}>
+                <Text style={styles.balanceBoxLabel}>充电钱包余额</Text>
+                {token ? (
+                  <PressableScale onPress={() => setRechargeSheet(true)} style={styles.rechargePill}>
+                    <Wallet size={12} color="#fff" />
+                    <Text style={styles.rechargePillText}>钱包充值</Text>
+                  </PressableScale>
+                ) : null}
               </View>
-              <Text style={styles.spendHint}>近一年充电消费合计</Text>
+              <Text style={styles.balanceBoxValue}>
+                {token ? `¥${Number(balance || 0).toFixed(2)}` : '未登录'}
+              </Text>
+              <View style={styles.spendRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.spendLabel}>总消费</Text>
+                  <Text style={styles.spendValue}>
+                    {token ? `¥${totalSpend.toFixed(2)}` : '--'}
+                  </Text>
+                </View>
+                <Text style={styles.spendHint}>近一年充电消费合计</Text>
+              </View>
             </View>
-          </View>
+            </View>
+          </Animated.View>
         </LinearGradient>
+        )}
 
         <View style={styles.body}>
+          {!embedded ? (
+            <Segmented<LifeTab>
+              options={[
+                { value: 'laundry', label: '洗衣', icon: WashingMachine },
+                { value: 'charge', label: '电动车充电', icon: Zap },
+              ]}
+              value={lifeTab}
+              onChange={setLifeTab}
+            />
+          ) : null}
+          <Animated.View style={lifeContentStyle}>
+          {lifeTab === 'laundry' ? (
+            <LaundryView refreshKey={laundryRefreshKey} />
+          ) : (
+            <>
           {!token ? (
-            <View style={styles.loginCard}>
+            <GlassSurface
+            style={styles.loginCard}
+            contentStyle={styles.loginCardContent}
+            intensity={24}
+          >
               <View style={styles.loginIcon}>
                 <KeyRound size={22} color={colors.green} />
               </View>
@@ -536,29 +797,29 @@ export default function ChargeScreen() {
               <Text style={styles.loginText}>
                 充电服务使用「湖工后勤生活服务」的登录令牌（约 30 天有效），登录一次后 App 直接调用接口，无需打开微信。
               </Text>
-              <Pressable onPress={() => setTokenSheet(true)} style={styles.loginBtn}>
-                <KeyRound size={15} color="#fff" />
+              <PressableScale onPress={() => setTokenSheet(true)} style={styles.loginBtn}>
+                <KeyRound size={15} color={colors.onAccent} />
                 <Text style={styles.loginBtnText}>登录 / 粘贴令牌</Text>
-              </Pressable>
-              <Pressable onPress={() => router.push('/washpayer-token-guide')} style={styles.guideLink}>
-                <BookOpen size={14} color={colors.green} />
+              </PressableScale>
+              <PressableScale onPress={() => router.push('/washpayer-token-guide')} style={styles.guideLink}>
+                <BookOpen size={14} color={colors.indigo} />
                 <Text style={styles.guideLinkText}>不会获取令牌？查看小白图文教程</Text>
-                <ChevronRight size={14} color={colors.green} />
-              </Pressable>
-            </View>
+                <ChevronRight size={14} color={colors.indigo} />
+              </PressableScale>
+            </GlassSurface>
           ) : (
             <>
               <View style={styles.actionRow}>
-                <Pressable onPress={scanToCharge} style={styles.scanBtn}>
+                <PressableScale onPress={scanToCharge} style={styles.scanBtn}>
                   <View style={styles.scanBtnIcon}>
-                    <QrCode size={22} color="#fff" />
+                    <QrCode size={22} color={colors.onAccent} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.scanBtnTitle}>扫码充电</Text>
                     <Text style={styles.scanBtnSub}>扫描充电桩二维码，选端口与套餐</Text>
                   </View>
-                  <ChevronRight size={18} color="rgba(255,255,255,0.9)" />
-                </Pressable>
+                  <ChevronRight size={18} color={colors.onAccent} />
+                </PressableScale>
               </View>
 
               {completedRecord ? (
@@ -637,7 +898,7 @@ export default function ChargeScreen() {
               {stationsExpanded ? (
                 devices.length ? (
                   devices.map((device) => (
-                  <Pressable
+                  <PressableScale
                     key={device.logicalCode ?? device.devNo ?? device.groupName}
                     onPress={() => {
                       if (!device.logicalCode) {
@@ -679,7 +940,7 @@ export default function ChargeScreen() {
                         <ChevronRight size={13} color={colors.green} />
                       </View>
                     </View>
-                  </Pressable>
+                  </PressableScale>
                   ))
                 ) : (
                   <View style={styles.emptyCard}>
@@ -697,7 +958,7 @@ export default function ChargeScreen() {
                     { key: 'bills', label: '充值记录' },
                   ] as const
                 ).map((item) => (
-                  <Pressable
+                  <PressableScale
                     key={item.key}
                     onPress={() => setListTab(item.key)}
                     style={[
@@ -713,7 +974,7 @@ export default function ChargeScreen() {
                     >
                       {item.label}
                     </Text>
-                  </Pressable>
+                  </PressableScale>
                 ))}
               </View>
 
@@ -722,7 +983,7 @@ export default function ChargeScreen() {
                   <>
                     <View style={styles.listCard}>
                       {(recordsExpanded ? records : records.slice(0, PAGE_SIZE)).map((record, index, visible) => (
-                        <Pressable
+                        <PressableScale
                           key={`${record.id ?? record.orderNo ?? index}`}
                           onPress={() => { setDetailRecord(record); setDetailVisible(true) }}
                           style={({ pressed }) => [
@@ -750,18 +1011,18 @@ export default function ChargeScreen() {
                             ¥{recordAmount(record).toFixed(2)}
                           </Text>
                           <ChevronRight size={14} color={colors.subtle} />
-                        </Pressable>
+                        </PressableScale>
                       ))}
                     </View>
                     {records.length > PAGE_SIZE ? (
-                      <Pressable
+                      <PressableScale
                         onPress={() => setRecordsExpanded((v) => !v)}
                         style={styles.moreBtn}
                       >
                         <Text style={styles.moreBtnText}>
                           {recordsExpanded ? '收起' : `查看更多（共 ${records.length} 条）`}
                         </Text>
-                      </Pressable>
+                      </PressableScale>
                     ) : null}
                   </>
                 ) : (
@@ -799,14 +1060,14 @@ export default function ChargeScreen() {
                     ))}
                   </View>
                   {bills.length > PAGE_SIZE ? (
-                    <Pressable
+                    <PressableScale
                       onPress={() => setBillsExpanded((v) => !v)}
                       style={styles.moreBtn}
                     >
                       <Text style={styles.moreBtnText}>
                         {billsExpanded ? '收起' : `查看更多（共 ${bills.length} 条）`}
                       </Text>
-                    </Pressable>
+                    </PressableScale>
                   ) : null}
                 </>
               ) : (
@@ -815,7 +1076,7 @@ export default function ChargeScreen() {
                 </View>
               )}
 
-              <Pressable
+              <PressableScale
                 onPress={() =>
                   appAlert('退出充电登录', '退出后将清除本机保存的充电令牌，绑定设备仍会保留。', [
                     { text: '取消', style: 'cancel' },
@@ -831,7 +1092,7 @@ export default function ChargeScreen() {
                 style={styles.logoutLink}
               >
                 <Text style={styles.logoutLinkText}>退出充电登录 / 更换令牌</Text>
-              </Pressable>
+              </PressableScale>
             </>
           )}
 
@@ -851,6 +1112,9 @@ export default function ChargeScreen() {
               · 启动前可在设备详情里先刷新端口，确认空闲状态。
             </Text>
           </View>
+            </>
+          )}
+          </Animated.View>
         </View>
       </ScrollView>
 
@@ -864,10 +1128,10 @@ export default function ChargeScreen() {
       >
         <View style={styles.tokenLabelRow}>
           <Text style={[styles.sheetLabel, { marginBottom: 0 }]}>jwt-token</Text>
-          <Pressable onPress={() => void pasteTokenFromClipboard()} style={styles.pasteChip}>
+          <PressableScale onPress={() => void pasteTokenFromClipboard()} style={styles.pasteChip}>
             <ClipboardPaste size={13} color={colors.green} />
             <Text style={styles.pasteChipText}>一键读取剪贴板</Text>
-          </Pressable>
+          </PressableScale>
         </View>
         <TextInput
           value={tokenInput}
@@ -880,7 +1144,7 @@ export default function ChargeScreen() {
           style={styles.tokenInput}
         />
         {tokenError ? <Text style={styles.sheetError}>{tokenError}</Text> : null}
-        <Pressable
+        <PressableScale
           onPress={() => void submitToken()}
           disabled={!tokenInput.trim() || tokenBusy}
           style={[
@@ -895,9 +1159,9 @@ export default function ChargeScreen() {
             <Check size={15} color="#fff" />
           )}
           <Text style={styles.loginBtnText}>验证并保存</Text>
-        </Pressable>
+        </PressableScale>
         <View style={styles.tokenTools}>
-          <Pressable
+          <PressableScale
             onPress={() => {
               setTokenSheet(false)
               router.push('/washpayer-token-guide')
@@ -906,16 +1170,45 @@ export default function ChargeScreen() {
           >
             <BookOpen size={14} color={colors.green} />
             <Text style={styles.toolButtonText}>查看小白图文教程</Text>
-          </Pressable>
-          <Pressable onPress={() => void copyAiPrompt()} style={styles.toolButton}>
+          </PressableScale>
+          <PressableScale onPress={() => void copyAiPrompt()} style={styles.toolButton}>
             <Copy size={14} color={colors.green} />
             <Text style={styles.toolButtonText}>复制给 AI 的指令</Text>
-          </Pressable>
+          </PressableScale>
         </View>
         <Text style={styles.tokenHelp}>
           不会获取令牌？点「查看小白图文教程」按步骤操作：在电脑上让 AI 助手（如 Qoder）帮你抓取，最后复制 AI 返回的 eyJ 开头的令牌，回到这里点「一键读取剪贴板」即可。令牌有效期约 30 天，仅保存在本机。
         </Text>
       </Sheet>
+
+      {/* 切换洗衣服务 · 按钮原地流体气泡 */}
+      <FluidPopover
+        visible={laundryProviderSheet}
+        anchor={laundryProviderAnchor}
+        options={[
+          {
+            id: 'ujing',
+            title: 'U净洗衣',
+            subtitle: '扫码洗衣机 · 选择档位 · 支付宝付款并自动启动',
+            icon: <WashingMachine size={17} color={colors.indigo} />,
+            iconBg: colors.indigoSoft,
+            selected: laundry.provider === 'ujing',
+          },
+          {
+            id: 'shehuitong',
+            title: '社慧通洗衣',
+            subtitle: '扫码设备 · 选择档位 · 钱包余额支付并启动',
+            icon: <Shirt size={17} color={colors.sky} />,
+            iconBg: colors.skySoft,
+            selected: laundry.provider === 'shehuitong',
+          },
+        ]}
+        onSelect={(id) => {
+          void laundry.setProvider(id as 'ujing' | 'shehuitong')
+          setLaundryProviderSheet(false)
+        }}
+        onClose={() => setLaundryProviderSheet(false)}
+      />
 
       {/* 钱包充值 */}
       <RechargeSheet
@@ -962,7 +1255,7 @@ function CompletedChargeCard({
   const { colors } = useTheme()
   const styles = useStyles()
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress}
       style={({ pressed }) => [styles.completedCard, pressed && { opacity: 0.88 }]}
     >
@@ -977,10 +1270,10 @@ function CompletedChargeCard({
         </Text>
         <Text style={styles.completedAmount}>¥{recordAmount(record).toFixed(2)}</Text>
       </View>
-      <Pressable onPress={onClose} hitSlop={10} style={styles.completedClose}>
+      <PressableScale onPress={onClose} hitSlop={10} style={styles.completedClose}>
         <X size={15} color={colors.muted} />
-      </Pressable>
-    </Pressable>
+      </PressableScale>
+    </PressableScale>
   )
 }
 
@@ -1453,7 +1746,7 @@ function ActiveChargeCard({
             {orderNo ? `订单 ${orderNo.slice(-10)}` : '实时同步中'}
           </Text>
         </View>
-        <Pressable
+        <PressableScale
           onPress={onStop}
           disabled={busy}
           style={[styles.stopBtn, busy && { opacity: 0.6 }]}
@@ -1464,7 +1757,7 @@ function ActiveChargeCard({
             <Square size={12} color={colors.red} fill={colors.red} />
           )}
           <Text style={styles.stopBtnText}>停止充电</Text>
-        </Pressable>
+        </PressableScale>
       </View>
     </View>
   )
@@ -1775,13 +2068,13 @@ function BoundRow({
           {[bind.groupName, bind.address].filter(Boolean).join(' · ') || bind.logicalCode}
         </Text>
       </View>
-      <Pressable onPress={onCharge} style={styles.boundChargeBtn}>
-        <Zap size={12} color="#fff" />
+      <PressableScale onPress={onCharge} style={styles.boundChargeBtn}>
+        <Zap size={12} color={colors.onAccent} />
         <Text style={styles.boundChargeText}>充电</Text>
-      </Pressable>
-      <Pressable onPress={onUnbind} style={styles.boundUnbindBtn} hitSlop={6}>
+      </PressableScale>
+      <PressableScale onPress={onUnbind} style={styles.boundUnbindBtn} hitSlop={6}>
         <Unlink size={14} color={colors.red} />
-      </Pressable>
+      </PressableScale>
     </View>
   )
 }
@@ -2387,13 +2680,13 @@ function ChargeDeviceSheet({
 
           <View style={styles.sheetSectionHead}>
             <Text style={styles.sheetSectionTitle}>选择端口</Text>
-            <Pressable
+            <PressableScale
               onPress={() => setReloadTick((n) => n + 1)}
               style={styles.refreshChip}
             >
               <RefreshCw size={12} color={colors.green} />
               <Text style={styles.refreshChipText}>刷新端口</Text>
-            </Pressable>
+            </PressableScale>
           </View>
           {ports.length ? (
             <View style={styles.portGrid}>
@@ -2402,7 +2695,7 @@ function ChargeDeviceSheet({
                 const active = selectedPort === index
                 const checking = portChecking === index
                 return (
-                  <Pressable
+                  <PressableScale
                     key={index}
                     onPress={() => void selectPort(index, st.available)}
                     disabled={!st.available || Boolean(portChecking) || starting}
@@ -2412,20 +2705,20 @@ function ChargeDeviceSheet({
                       !st.available && { opacity: 0.45 },
                     ]}
                   >
-                    <Text style={[styles.portName, active && { color: '#fff' }]}>
+                    <Text style={[styles.portName, active && { color: colors.onAccent }]}>
                       {port.portName || `${index} 号`}
                     </Text>
                     <Text
                       style={[
                         styles.portState,
-                        active && { color: 'rgba(255,255,255,0.85)' },
+                        active && { color: colors.onAccent, opacity: 0.85 },
                         st.tone === 'red' && { color: colors.red },
                         st.tone === 'amber' && { color: colors.amber },
                       ]}
                     >
                       {checking ? '检查中' : st.label}
                     </Text>
-                  </Pressable>
+                  </PressableScale>
                 )
               })}
             </View>
@@ -2462,7 +2755,7 @@ function ChargeDeviceSheet({
                     : '自定义'
                   : `¥${price.toFixed(2)}`
                 return (
-                  <Pressable
+                  <PressableScale
                     key={id}
                     onPress={() => {
                       setSelectedPkgId(id)
@@ -2470,7 +2763,7 @@ function ChargeDeviceSheet({
                     style={[styles.pkgRow, active && styles.pkgRowActive]}
                   >
                     <View style={[styles.pkgRadio, active && styles.pkgRadioActive]}>
-                      {active ? <Check size={11} color="#fff" /> : null}
+                      {active ? <Check size={11} color={colors.onAccent} /> : null}
                     </View>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={styles.pkgName} numberOfLines={1}>
@@ -2491,7 +2784,7 @@ function ChargeDeviceSheet({
                       </Text>
                     </View>
                     <Text style={styles.pkgPrice}>{shownPrice}</Text>
-                  </Pressable>
+                  </PressableScale>
                 )
               })}
               {selectedTypedCustom && customKind ? (
@@ -2572,7 +2865,7 @@ function ChargeDeviceSheet({
             ) : null}
           </View>
           <View style={styles.payMethodList}>
-            <Pressable
+            <PressableScale
               onPress={() => setPayMethod('campus')}
               disabled={starting}
               style={[
@@ -2595,10 +2888,10 @@ function ChargeDeviceSheet({
                   effectivePayMethod === 'campus' && styles.pkgRadioActive,
                 ]}
               >
-                {effectivePayMethod === 'campus' ? <Check size={11} color="#fff" /> : null}
+                {effectivePayMethod === 'campus' ? <Check size={11} color={colors.onAccent} /> : null}
               </View>
-            </Pressable>
-            <Pressable
+            </PressableScale>
+            <PressableScale
               onPress={() => {
                 if (walletAllowed) setPayMethod('wallet')
               }}
@@ -2628,12 +2921,12 @@ function ChargeDeviceSheet({
                   effectivePayMethod === 'wallet' && styles.pkgRadioActive,
                 ]}
               >
-                {effectivePayMethod === 'wallet' ? <Check size={11} color="#fff" /> : null}
+                {effectivePayMethod === 'wallet' ? <Check size={11} color={colors.onAccent} /> : null}
               </View>
-            </Pressable>
+            </PressableScale>
           </View>
 
-          <Pressable
+          <PressableScale
             onPress={start}
             disabled={starting || !selectedPort || !selectedPkg || Boolean(notice)}
             style={[
@@ -2642,9 +2935,9 @@ function ChargeDeviceSheet({
             ]}
           >
             {starting ? (
-              <ActivityIndicator size="small" color="#fff" />
+              <ActivityIndicator size="small" color={colors.onAccent} />
             ) : (
-              <Zap size={16} color="#fff" fill="#fff" />
+              <Zap size={16} color={colors.onAccent} fill={colors.onAccent} />
             )}
             <Text style={styles.startBtnText}>
               {starting
@@ -2667,7 +2960,7 @@ function ChargeDeviceSheet({
                             ? `校园卡支付并启动 · ¥${fixedPrice.toFixed(2)}`
                             : `余额支付并充电 · ¥${fixedPrice.toFixed(2)}`}
             </Text>
-          </Pressable>
+          </PressableScale>
           <Text style={styles.startNote}>
             校园卡支付会跳转到校园卡支付页，建议优先选择「一卡通支付」；若「工商银行卡支付」提示 SA010031（未设置回佣计算方式），请返回改用「一卡通支付」或「钱包余额」。钱包余额足够时可在本页直接启动。{'\n'}
             当前查询、启动与停止使用「湖工后勤生活服务」接口。
@@ -2681,15 +2974,30 @@ function ChargeDeviceSheet({
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
+    heroEmbedded: { marginTop: 10, marginHorizontal: 0, paddingTop: 12, borderRadius: 20 },
+    heroEmbeddedLabel: { color: '#fff', fontSize: 14, fontWeight: '800' },
     hero: {
-      paddingHorizontal: 18,
-      paddingBottom: 22,
-      borderBottomLeftRadius: 28,
-      borderBottomRightRadius: 28,
+      marginHorizontal: 12,
+      paddingHorizontal: 16,
+      paddingBottom: 18,
+      borderRadius: 26,
+      boxShadow: '0px 10px 18px rgba(0,0,0,0.24)',
     },
     heroTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    heroTitle: { color: '#fff', fontSize: 23, fontWeight: '800', letterSpacing: 0.3 },
-    heroSub: { marginTop: 4, color: 'rgba(255,255,255,0.82)', fontSize: 10.5 },
+    heroTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+    heroTitle: { color: '#fff', fontSize: 22, fontWeight: '800', letterSpacing: 0.3 },
+    heroScopePill: {
+      paddingHorizontal: 7,
+      height: 21,
+      borderRadius: 999,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: 'rgba(255,255,255,0.18)',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: 'rgba(255,255,255,0.34)',
+    },
+    heroScopeText: { color: '#fff', fontSize: 9, fontWeight: '700' },
+    heroSub: { marginTop: 4, color: 'rgba(255,255,255,0.82)', fontSize: 10 },
     heroButton: {
       width: 36,
       height: 36,
@@ -2698,6 +3006,20 @@ function createStyles(colors: ThemeColors) {
       justifyContent: 'center',
       backgroundColor: 'rgba(255,255,255,0.18)',
     },
+    heroSwitchBtn: {
+      height: 36,
+      paddingHorizontal: 10,
+      borderRadius: 13,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: 'rgba(255,255,255,0.18)',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: 'rgba(255,255,255,0.34)',
+    },
+    heroSwitchText: { color: '#fff', fontSize: 10.5, fontWeight: '800' },
+    balanceClip: { overflow: 'hidden' },
+    balanceMeasure: { position: 'absolute', left: 0, right: 0, top: 0 },
     balanceBox: {
       marginTop: 15,
       padding: 13,
@@ -2738,28 +3060,70 @@ function createStyles(colors: ThemeColors) {
     heroStatLabel: { color: 'rgba(255,255,255,0.72)', fontSize: 8.5 },
     heroStatValue: { marginTop: 2, color: '#fff', fontSize: 13, fontWeight: '800' },
     heroDivider: { width: StyleSheet.hairlineWidth, height: 20, backgroundColor: 'rgba(255,255,255,0.3)' },
-    body: { marginTop: -14, paddingHorizontal: 14 },
-    loginCard: {
-      marginTop: 12,
-      padding: 20,
+    body: { marginTop: 10, paddingHorizontal: 14 },
+    embeddedHeroWrap: { marginTop: 10, marginHorizontal: 14 },
+    embeddedOverview: { borderRadius: 20 },
+    embeddedOverviewContent: { paddingHorizontal: 13, paddingVertical: 11 },
+    embeddedTopRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    embeddedTitleGroup: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 9 },
+    embeddedOverviewIcon: {
+      width: 34,
+      height: 34,
+      borderRadius: 12,
+      borderWidth: StyleSheet.hairlineWidth,
       alignItems: 'center',
-      borderRadius: 22,
-      backgroundColor: colors.surface,
+      justifyContent: 'center',
     },
+    embeddedTitle: { fontFamily: 'serif', fontSize: 16, lineHeight: 20, fontWeight: '700' },
+    embeddedSub: { marginTop: 1, fontFamily: 'sans-serif', fontSize: 10.5 },
+    embeddedSwitch: {
+      height: 32,
+      paddingHorizontal: 9,
+      borderRadius: 12,
+      borderWidth: StyleSheet.hairlineWidth,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      flexShrink: 0,
+    },
+    embeddedSwitchText: { fontFamily: 'sans-serif-medium', fontSize: 10.5, fontWeight: '700' },
+    embeddedIconBtn: {
+      width: 32,
+      height: 32,
+      borderRadius: 12,
+      borderWidth: StyleSheet.hairlineWidth,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    embeddedWalletRow: {
+      marginTop: 10,
+      paddingTop: 9,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      flexDirection: 'row',
+      alignItems: 'flex-end',
+      justifyContent: 'space-between',
+      gap: 12,
+    },
+    embeddedStatLabel: { fontFamily: 'sans-serif-medium', fontSize: 9.5, fontWeight: '600' },
+    embeddedBalance: { marginTop: 2, fontFamily: 'sans-serif-medium', fontSize: 22, lineHeight: 26, fontWeight: '700', fontVariant: ['tabular-nums'] },
+    embeddedSpend: { marginTop: 2, fontFamily: 'sans-serif-medium', fontSize: 14, lineHeight: 19, fontWeight: '700', fontVariant: ['tabular-nums'] },
+    loginCard: { marginTop: 12, borderRadius: 22 },
+    loginCardContent: { padding: 18, alignItems: 'center' },
     loginIcon: {
-      width: 52,
-      height: 52,
-      borderRadius: 18,
+      width: 46,
+      height: 46,
+      borderRadius: 16,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: colors.greenSoft,
     },
-    loginTitle: { marginTop: 10, color: colors.text, fontSize: 15, fontWeight: '800' },
+    loginTitle: { marginTop: 10, color: colors.text, fontFamily: 'serif', fontSize: 17, fontWeight: '700' },
     loginText: {
       marginTop: 6,
       color: colors.muted,
-      fontSize: 10,
-      lineHeight: 16,
+      fontFamily: 'sans-serif',
+      fontSize: 11.5,
+      lineHeight: 17,
       textAlign: 'center',
     },
     loginBtn: {
@@ -2771,9 +3135,10 @@ function createStyles(colors: ThemeColors) {
       alignItems: 'center',
       justifyContent: 'center',
       gap: 6,
-      backgroundColor: colors.green,
+      backgroundColor: colors.indigo,
+      boxShadow: '0px 6px 14px rgba(0,0,0,0.16)',
     },
-    loginBtnText: { color: '#fff', fontSize: 12.5, fontWeight: '800' },
+    loginBtnText: { color: colors.onAccent, fontSize: 12.5, fontWeight: '800' },
     guideLink: {
       marginTop: 12,
       flexDirection: 'row',
@@ -2782,9 +3147,9 @@ function createStyles(colors: ThemeColors) {
       paddingVertical: 6,
       paddingHorizontal: 10,
       borderRadius: 10,
-      backgroundColor: colors.greenSoft,
+      backgroundColor: colors.indigoSoft,
     },
-    guideLinkText: { color: colors.green, fontSize: 10.5, fontWeight: '700' },
+    guideLinkText: { color: colors.indigo, fontSize: 10.5, fontWeight: '700' },
     actionRow: { marginTop: 12 },
     scanBtn: {
       flexDirection: 'row',
@@ -2792,12 +3157,10 @@ function createStyles(colors: ThemeColors) {
       gap: 11,
       padding: 14,
       borderRadius: 19,
-      backgroundColor: colors.green,
-      shadowColor: colors.green,
-      shadowOpacity: 0.25,
-      shadowRadius: 14,
-      shadowOffset: { width: 0, height: 7 },
-      elevation: 4,
+      backgroundColor: colors.indigo,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.glassHighlight,
+      boxShadow: '0px 10px 22px rgba(0,0,0,0.18)',
     },
     scanBtnIcon: {
       width: 42,
@@ -2805,10 +3168,10 @@ function createStyles(colors: ThemeColors) {
       borderRadius: 14,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: 'rgba(255,255,255,0.2)',
+      backgroundColor: colors.onAccent + '26',
     },
-    scanBtnTitle: { color: '#fff', fontSize: 15, fontWeight: '800' },
-    scanBtnSub: { marginTop: 2, color: 'rgba(255,255,255,0.82)', fontSize: 9.5 },
+    scanBtnTitle: { color: colors.onAccent, fontSize: 15, fontWeight: '800' },
+    scanBtnSub: { marginTop: 2, color: colors.onAccent, opacity: 0.78, fontSize: 9.5 },
     warnBox: {
       flexDirection: 'row',
       alignItems: 'flex-start',
@@ -2850,12 +3213,14 @@ function createStyles(colors: ThemeColors) {
     activeMetricLabel: {
       color: colors.muted,
       fontSize: 9,
+      fontFamily: 'sans-serif-medium',
       fontWeight: '700',
     },
     activeMetricValue: {
       marginTop: 6,
       color: colors.text,
       fontSize: 17,
+      fontFamily: 'sans-serif-medium',
       fontWeight: '800',
       fontVariant: ['tabular-nums'],
     },
@@ -2863,6 +3228,7 @@ function createStyles(colors: ThemeColors) {
       marginTop: 1,
       color: colors.subtle,
       fontSize: 8.5,
+      fontFamily: 'sans-serif-medium',
     },
     activeSummaryGrid: {
       flexDirection: 'row',
@@ -2881,11 +3247,13 @@ function createStyles(colors: ThemeColors) {
     activeSummaryLabel: {
       color: colors.subtle,
       fontSize: 8.5,
+      fontFamily: 'sans-serif-medium',
     },
     activeSummaryValue: {
       marginTop: 2,
       color: colors.text,
       fontSize: 11,
+      fontFamily: 'sans-serif-medium',
       fontWeight: '700',
     },
     chartCard: {
@@ -2907,6 +3275,7 @@ function createStyles(colors: ThemeColors) {
     chartTitle: {
       color: colors.text,
       fontSize: 11.5,
+      fontFamily: 'serif',
       fontWeight: '800',
     },
     chartLive: {
@@ -2923,18 +3292,21 @@ function createStyles(colors: ThemeColors) {
     chartLiveText: {
       color: colors.subtle,
       fontSize: 8.5,
+      fontFamily: 'sans-serif',
     },
     chartStateText: {
       marginTop: 16,
       marginBottom: 12,
       color: colors.subtle,
       fontSize: 10,
+      fontFamily: 'sans-serif',
       textAlign: 'center',
     },
     chartNote: {
       marginTop: 6,
       color: colors.subtle,
       fontSize: 8.5,
+      fontFamily: 'sans-serif-medium',
       lineHeight: 13,
     },
     activeHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -3128,6 +3500,7 @@ function createStyles(colors: ThemeColors) {
       textAlign: 'right',
       color: colors.text,
       fontSize: 10.5,
+      fontFamily: 'sans-serif-medium',
       fontWeight: '700',
     },
     boundRow: {
@@ -3145,9 +3518,9 @@ function createStyles(colors: ThemeColors) {
       height: 30,
       paddingHorizontal: 10,
       borderRadius: 10,
-      backgroundColor: colors.green,
+      backgroundColor: colors.indigo,
     },
-    boundChargeText: { color: '#fff', fontSize: 10, fontWeight: '800' },
+    boundChargeText: { color: colors.onAccent, fontSize: 10, fontWeight: '800' },
     boundUnbindBtn: {
       width: 30,
       height: 30,
@@ -3178,6 +3551,7 @@ function createStyles(colors: ThemeColors) {
       marginBottom: 6,
       color: colors.muted,
       fontSize: 10,
+      fontFamily: 'sans-serif-medium',
       fontWeight: '700',
     },
     tokenLabelRow: {
@@ -3218,6 +3592,7 @@ function createStyles(colors: ThemeColors) {
       borderRadius: 13,
       color: colors.text,
       fontSize: 10.5,
+      fontFamily: 'sans-serif',
       textAlignVertical: 'top',
       backgroundColor: colors.surfaceAlt,
     },
@@ -3280,8 +3655,8 @@ function createStyles(colors: ThemeColors) {
       borderColor: 'transparent',
     },
     portChipActive: {
-      backgroundColor: colors.green,
-      borderColor: colors.green,
+      backgroundColor: colors.indigo,
+      borderColor: colors.indigo,
     },
     portName: { color: colors.text, fontSize: 12.5, fontWeight: '800' },
     portState: { marginTop: 2, color: colors.muted, fontSize: 8.5, fontWeight: '600' },
@@ -3308,7 +3683,7 @@ function createStyles(colors: ThemeColors) {
       borderColor: colors.line,
       backgroundColor: colors.surface,
     },
-    pkgRadioActive: { backgroundColor: colors.green, borderColor: colors.green },
+    pkgRadioActive: { backgroundColor: colors.indigo, borderColor: colors.indigo },
     pkgName: { color: colors.text, fontSize: 12, fontWeight: '800' },
     pkgSub: { marginTop: 2, color: colors.subtle, fontSize: 9 },
     pkgPrice: { color: colors.green, fontSize: 14, fontWeight: '800' },
@@ -3323,7 +3698,7 @@ function createStyles(colors: ThemeColors) {
       borderWidth: 1,
       borderColor: 'transparent',
     },
-    payMethodRowActive: { borderColor: colors.green, backgroundColor: colors.greenSoft },
+    payMethodRowActive: { borderColor: colors.indigo, backgroundColor: colors.indigoSoft },
     payMethodIcon: {
       width: 34,
       height: 34,
@@ -3345,6 +3720,7 @@ function createStyles(colors: ThemeColors) {
     customAmountLabel: {
       color: colors.text,
       fontSize: 10.5,
+      fontFamily: 'sans-serif-medium',
       fontWeight: '700',
       marginBottom: 7,
     },
@@ -3359,12 +3735,14 @@ function createStyles(colors: ThemeColors) {
     customAmountPrefix: {
       color: colors.text,
       fontSize: 17,
+      fontFamily: 'sans-serif',
       fontWeight: '800',
       marginRight: 7,
     },
     customAmountSuffix: {
       color: colors.muted,
       fontSize: 12,
+      fontFamily: 'sans-serif',
       fontWeight: '700',
       marginLeft: 6,
     },
@@ -3373,6 +3751,7 @@ function createStyles(colors: ThemeColors) {
       height: '100%',
       color: colors.text,
       fontSize: 16,
+      fontFamily: 'sans-serif',
       fontWeight: '700',
     },
     priceDescBox: {
@@ -3390,14 +3769,16 @@ function createStyles(colors: ThemeColors) {
       alignItems: 'center',
       justifyContent: 'center',
       gap: 7,
-      backgroundColor: colors.green,
+      backgroundColor: colors.indigo,
+      boxShadow: '0px 8px 18px rgba(0,0,0,0.18)',
     },
-    startBtnText: { color: '#fff', fontSize: 13.5, fontWeight: '800' },
+    startBtnText: { color: colors.onAccent, fontSize: 13.5, fontWeight: '800' },
     startNote: {
       marginTop: 9,
       marginBottom: 4,
       color: colors.subtle,
       fontSize: 8.5,
+      fontFamily: 'sans-serif-medium',
       lineHeight: 14,
     },
   })
@@ -3407,3 +3788,5 @@ function useStyles() {
   const { colors } = useTheme()
   return useMemo(() => createStyles(colors), [colors])
 }
+
+export default memo(ChargeScreen)

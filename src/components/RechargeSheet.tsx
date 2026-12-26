@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { PressableScale } from './PressableScale'
 import { router } from 'expo-router'
 import { AlertTriangle, CreditCard, RefreshCw, Wallet } from 'lucide-react-native'
 import {
   ActivityIndicator,
   Linking,
-  Pressable,
   StyleSheet,
   Text,
   View,
@@ -217,7 +217,7 @@ export function RechargeSheet({
               <Text style={styles.balanceLabel}>当前钱包余额</Text>
               <Text style={styles.balanceValue}>¥{Number(balance || 0).toFixed(2)}</Text>
             </View>
-            <Pressable
+            <PressableScale
               onPress={() => {
                 setError(null)
                 setReloadTick((n) => n + 1)
@@ -226,7 +226,7 @@ export function RechargeSheet({
               hitSlop={8}
             >
               <RefreshCw size={15} color={colors.green} />
-            </Pressable>
+            </PressableScale>
           </View>
 
           {groups.length > 1 ? (
@@ -236,7 +236,7 @@ export function RechargeSheet({
                 {groups.map((item) => {
                   const active = item.groupId === group?.groupId
                   return (
-                    <Pressable
+                    <PressableScale
                       key={`${item.groupId}-${item.logicalCode}`}
                       onPress={() => {
                         setGroup(item)
@@ -247,7 +247,7 @@ export function RechargeSheet({
                       <Text style={[styles.groupChipText, active && { color: '#fff' }]}>
                         {item.groupName || item.logicalCode || '场地'}
                       </Text>
-                    </Pressable>
+                    </PressableScale>
                   )
                 })}
               </View>
@@ -269,7 +269,7 @@ export function RechargeSheet({
                       const active =
                         pickedPkg && (pickedPkg.id ?? pickedPkg.ruleId) === (item.id ?? item.ruleId)
                       return (
-                        <Pressable
+                        <PressableScale
                           key={`${item.id ?? item.ruleId ?? index}`}
                           onPress={() => setPickedPkg(item)}
                           style={[styles.pkgRow, active && styles.pkgRowActive]}
@@ -287,7 +287,7 @@ export function RechargeSheet({
                           <Text style={styles.pkgPrice}>
                             ¥{Number(item.payAmount).toFixed(2)}
                           </Text>
-                        </Pressable>
+                        </PressableScale>
                       )
                     })}
                   </View>
@@ -309,7 +309,7 @@ export function RechargeSheet({
               ) : null}
 
               {packages.length ? (
-                <Pressable
+                <PressableScale
                   onPress={() => void submit()}
                   disabled={!canSubmit || submitting}
                   style={[
@@ -325,7 +325,7 @@ export function RechargeSheet({
                   <Text style={styles.submitText}>
                     {submitting ? '正在创建支付订单…' : '立即充值'}
                   </Text>
-                </Pressable>
+                </PressableScale>
               ) : null}
             </>
           )}
@@ -381,6 +381,7 @@ function createStyles(colors: ThemeColors) {
       marginBottom: 8,
       color: colors.text,
       fontSize: 12,
+      fontFamily: 'serif',
       fontWeight: '800',
     },
     groupWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
