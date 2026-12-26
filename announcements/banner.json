@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "id": "bnr-my3w6m17-x7gf",
+  "id": "bnr-my46gbih-ingj",
   "enabled": true,
-  "text": "目前洗衣服务可能无法正常使用，近期比较忙，无法及时修复。",
-  "bgColor": "#ffe32b",
-  "textColor": "#e94624",
+  "text": "目前洗衣服务无法亲自测试，欢迎反馈问题或提交建议。",
+  "bgColor": "#eee310",
+  "textColor": "#ea152c",
   "dismissible": true,
-  "publishedAt": 1798257664267
+  "publishedAt": 1798274913353
 }
