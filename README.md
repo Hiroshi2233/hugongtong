@@ -107,4 +107,4 @@ scripts/         # 图标、签名、WebView 弹窗补丁等脚本
 
 ## 许可协议
 
-本项目采用 [MIT License](./LICENSE) 开源，版权归 LingRan 所有。第三方依赖、接口服务及校园品牌名称归各自权利人所有；内嵌字体（思源宋体 / Noto Serif CJK SC）依 SIL Open Font License 1.1 授权。
+本项目采用 [MIT License](./LICENSE) 开源，版权归 Hiroshi2233 所有。第三方依赖、接口服务及校园品牌名称归各自权利人所有；内嵌字体（思源宋体 / Noto Serif CJK SC）依 SIL Open Font License 1.1 授权。
