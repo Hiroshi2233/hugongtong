@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "id": "ann-my46aooe-hgox",
+  "id": "ann-my47qyc4-yxnj",
   "enabled": true,
   "title": "公告与致谢",
   "titleSize": 19,
@@ -8,9 +8,9 @@
   "titleItalic": false,
   "titleColor": "#0c0c0d",
   "content": "•做这个app的初衷原本只是为了方便自己的校园生活，但想到好东西自己用太可惜，所以现在全部开源，应用[size=23][color=#16a34a][b]完全免费且永久免费[/b][/color][/size]，也不会有什么广告，我会在百忙中抽出时间[color=#2563eb][size=22][b]无偿[/b][/size][/color]更新维护，你们的支持才是不断优化的动力，麻烦给视频[color=#e11d48][size=22][b]点赞、推荐、评论[/b][/size][/color]让更多人看到，也可以分享给别人。\n\n•当前功能仍然不完善，仍然存在很多问题，当出现问题可以在群里反馈，如果有什么建议也可以提出来。\n\n[i]致谢：\n•感谢 [b][size=18]bro_zhu[/size][/b] 在项目测试过程中提供的帮助。\n•感谢[b][size=18]Nianyu-cloud[/size][/b]提交的Issue #1 的实测反馈与多电表原型（src/utils/elecMeters.ts）[/i]",
-  "publishedAt": 1798274650478,
+  "publishedAt": 1798277089108,
   "allowNever": true,
-  "neverLabel": "不听不听王八念经😝",
+  "neverLabel": "不再提醒！",
   "closeLabel": "下次一定🤪",
   "showCloseIcon": false,
   "showConfirmButton": true,
@@ -24,7 +24,7 @@
     },
     {
       "id": "act-my0ci7zy-1wag",
-      "enabled": true,
+      "enabled": false,
       "label": "点我复制联系邮箱",
       "type": "copy",
       "value": "hiroshi233@foxmail.com"
