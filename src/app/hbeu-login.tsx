@@ -150,10 +150,13 @@ export default function HbeuLoginScreen() {
       }
       setDone(true)
       if (setupMode) {
-        setTimeout(() => router.replace('/timetable'), 550)
+        setTimeout(() => router.replace('/(tabs)/today'), 550)
         return
       }
-      setTimeout(() => router.back(), 650)
+      setTimeout(() => {
+        if (router.canGoBack()) router.back()
+        else router.replace('/(tabs)/today')
+      }, 650)
     } catch (err) {
       handled.current = false
       setSaving(false)
@@ -167,7 +170,7 @@ export default function HbeuLoginScreen() {
 
   const skipSetup = useCallback(async () => {
     await AsyncStorage.setItem(LOGIN_SKIPPED_KEY, '1').catch(() => undefined)
-    router.replace('/timetable')
+    router.replace('/(tabs)/today')
   }, [])
 
   const onNavigationStateChange = useCallback(

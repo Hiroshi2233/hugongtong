@@ -188,7 +188,10 @@ function TimetableScreen() {
       <View style={[styles.routeHeader, { paddingTop: insets.top + 6 }]}>
         <PressableScale
           scaleTo={0.86}
-          onPress={() => router.back()}
+          onPress={() => {
+            if (router.canGoBack()) router.back()
+            else router.replace('/(tabs)/today')
+          }}
           style={styles.routeBack}
           accessibilityLabel="返回"
         >
