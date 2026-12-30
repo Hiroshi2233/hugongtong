@@ -15,6 +15,7 @@ import {
 import { AmbientBackground } from '../components/AmbientBackground'
 import { AnnouncementHost } from '../components/AnnouncementHost'
 import { AppAlertHost } from '../components/AppDialog'
+import { ClassGuardBridge } from '../components/ClassGuardBridge'
 import { EhallSyncBridges } from '../components/EhallSyncBridges'
 import { GlassBackdropProvider } from '../components/PaperUI'
 import { UpdateDialog } from '../components/UpdateDialog'
@@ -89,6 +90,7 @@ function AppShell() {
               }}
             />
             <EhallSyncBridges />
+            <ClassGuardBridge />
             <UpdateDialog />
             <AnnouncementHost />
             <ToastHost />
