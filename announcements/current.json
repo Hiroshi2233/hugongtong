@@ -1,14 +1,14 @@
 {
   "schema": 1,
-  "id": "ann-myckn361-bu73",
+  "id": "ann-mycl3upi-0lql",
   "enabled": true,
   "title": "暂停维护公告",
   "titleSize": 24,
   "titleBold": true,
   "titleItalic": false,
   "titleColor": "#f30000",
-  "content": "由于第三方不可抗因素，APP不允许使用，这个版本暂停维护，不会再更新了，但你还可以继续用，很抱歉……",
-  "publishedAt": 1798782473161,
+  "content": "由于第三方不可抗因素，APP不允许使用，这个版本暂停维护，不会再更新了，很抱歉……",
+  "publishedAt": 1798783255350,
   "allowNever": true,
   "neverLabel": "不再提醒！",
   "closeLabel": "OK",
@@ -17,10 +17,10 @@
   "actions": [
     {
       "id": "act-my0bnd5e-2b1e",
-      "enabled": false,
-      "label": "请立刻停止使用",
-      "type": "toast",
-      "value": "抱歉……"
+      "enabled": true,
+      "label": "很抱歉",
+      "type": "external",
+      "value": "https://lingran.eu.cc"
     }
   ]
 }
